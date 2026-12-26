@@ -153,7 +153,7 @@ export const RetirementCard: React.FC<RetirementCardProps> = ({
                   className="w-full px-3.5 py-2 text-left text-slate-200 hover:bg-slate-800 flex items-center gap-2.5 transition"
                 >
                   <FileText className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Export Audit PDF</span>
+                  <span>Download Report</span>
                 </button>
 
                 <div className="my-1 border-t border-slate-800" />

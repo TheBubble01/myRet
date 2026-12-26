@@ -12,9 +12,13 @@ import {
 } from 'lucide-react';
 import { Retirement, DailyRecord, SupplementaryEntry } from '../../types';
 import { generateRetirementPDF } from '../../utils/pdfGenerator';
+import { downloadDocxBlob, generateRetirementDOCX } from '../../utils/docxGenerator';
+import { buildReportFileName } from '../../utils/reportData';
 import { loadPDFFonts } from '../../utils/pdfFonts';
 import { storage } from '../../utils/storage';
 import { formatNaira } from '../../utils/currency';
+
+type ExportFormat = 'pdf' | 'docx';
 
 interface ExportPdfModalProps {
   isOpen: boolean;
@@ -31,6 +35,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   dailyRecords,
   supplementary,
 }) => {
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
   const [exportScope, setExportScope] = useState<'entire' | 'range'>('entire');
 
   // Dates in retirement
@@ -42,12 +47,20 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
   const [endDate, setEndDate] = useState(defaultEnd);
   const [includeConnected, setIncludeConnected] = useState(true);
   const [isExporting, setIsExporting] = useState(false);
-  const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [downloadSuccessFormat, setDownloadSuccessFormat] = useState<ExportFormat | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
 
-  // Prefetch fonts when modal opens so export is instantaneous
+  // Prefetch fonts when modal opens for PDF so export is instantaneous
+  React.useEffect(() => {
+    if (isOpen && exportFormat === 'pdf') {
+      loadPDFFonts();
+    }
+  }, [isOpen, exportFormat]);
+
   React.useEffect(() => {
     if (isOpen) {
-      loadPDFFonts();
+      setDownloadSuccessFormat(null);
+      setExportError(null);
     }
   }, [isOpen]);
 
@@ -64,35 +77,62 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
     supplementary: SupplementaryEntry[];
   }[];
 
-  const handleDownloadPDF = async () => {
+  const handleFormatChange = (format: ExportFormat) => {
+    setExportFormat(format);
+    setDownloadSuccessFormat(null);
+    setExportError(null);
+  };
+
+  const handleDownload = async () => {
     setIsExporting(true);
-    setDownloadSuccess(false);
+    setDownloadSuccessFormat(null);
+    setExportError(null);
+
+    const exportOptions = {
+      retirement,
+      dailyRecords,
+      supplementary,
+      startDate: exportScope === 'range' ? startDate : undefined,
+      endDate: exportScope === 'range' ? endDate : undefined,
+      connectedRetirements: includeConnected ? connectedList : undefined,
+    };
 
     try {
-      const doc = await generateRetirementPDF({
-        retirement,
-        dailyRecords,
-        supplementary,
-        startDate: exportScope === 'range' ? startDate : undefined,
-        endDate: exportScope === 'range' ? endDate : undefined,
-        connectedRetirements: includeConnected ? connectedList : undefined,
-      });
+      if (exportFormat === 'docx') {
+        const blob = await generateRetirementDOCX(exportOptions);
+        const fileName = buildReportFileName(retirement, 'docx');
+        downloadDocxBlob(blob, fileName);
 
-      const fileName = `${retirement.code}_${retirement.title.replace(/\s+/g, '_')}_Report.pdf`;
-      doc.save(fileName);
+        storage.logActivity(
+          retirement.id,
+          'DOCX Export Generated',
+          `Generated ${exportScope === 'range' ? 'date-range' : 'full'} Word (.docx) report (${fileName})`
+        );
 
-      storage.logActivity(
-        retirement.id,
-        'PDF Export Generated',
-        `Generated ${exportScope === 'range' ? 'date-range' : 'full'} PDF report (${fileName})`
-      );
+        setDownloadSuccessFormat('docx');
+      } else {
+        const doc = await generateRetirementPDF(exportOptions);
 
-      setDownloadSuccess(true);
+        const fileName = `${retirement.code}_${retirement.title.replace(/\s+/g, '_')}_Report.pdf`;
+        doc.save(fileName);
+
+        storage.logActivity(
+          retirement.id,
+          'PDF Export Generated',
+          `Generated ${exportScope === 'range' ? 'date-range' : 'full'} PDF report (${fileName})`
+        );
+
+        setDownloadSuccessFormat('pdf');
+      }
+
       setTimeout(() => {
         setIsExporting(false);
       }, 1000);
     } catch (e) {
-      console.error('PDF Generation failed:', e);
+      console.error(`${exportFormat.toUpperCase()} Generation failed:`, e);
+      setExportError(
+        `Failed to generate ${exportFormat === 'docx' ? 'Word (.docx)' : 'PDF'} report. Please try again.`
+      );
       setIsExporting(false);
     }
   };
@@ -107,7 +147,7 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
               <FileDown className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white">Export Audit-Ready PDF</h2>
+              <h2 className="text-base font-bold text-white">Export Audit Report</h2>
               <p className="text-xs text-slate-400">Official site expenditure retirement statement</p>
             </div>
           </div>
@@ -135,6 +175,52 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-slate-400">Site Placement:</span>
               <span className="text-slate-200">{retirement.project}</span>
+            </div>
+          </div>
+
+          {/* Format Selector */}
+          <div>
+            <label className="text-xs font-semibold text-slate-300 block mb-2">
+              Select Report Format:
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => handleFormatChange('pdf')}
+                aria-pressed={exportFormat === 'pdf'}
+                className={`p-3 rounded-xl border text-left transition ${
+                  exportFormat === 'pdf'
+                    ? 'bg-amber-500/15 border-amber-500 text-white font-bold'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs">
+                  <FileText className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+                  <span>PDF</span>
+                </div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                  Fixed print-ready audit document (.pdf)
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleFormatChange('docx')}
+                aria-pressed={exportFormat === 'docx'}
+                className={`p-3 rounded-xl border text-left transition ${
+                  exportFormat === 'docx'
+                    ? 'bg-amber-500/15 border-amber-500 text-white font-bold'
+                    : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-xs">
+                  <FileDown className="w-3.5 h-3.5 text-sky-400 flex-shrink-0" />
+                  <span>Word (.docx)</span>
+                </div>
+                <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                  Editable Microsoft Word report (.docx)
+                </div>
+              </button>
             </div>
           </div>
 
@@ -228,10 +314,21 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
             </div>
           )}
 
-          {downloadSuccess && (
+          {exportError && (
+            <div className="p-3 rounded-xl bg-red-950/60 border border-red-800 text-xs text-red-200 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0" />
+              <span>{exportError}</span>
+            </div>
+          )}
+
+          {downloadSuccessFormat && (
             <div className="p-3 rounded-xl bg-emerald-950/60 border border-emerald-800 text-xs text-emerald-200 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-              <span>Official PDF Report downloaded successfully to your device!</span>
+              <span>
+                {downloadSuccessFormat === 'docx'
+                  ? 'Editable Word (.docx) Report downloaded successfully to your device!'
+                  : 'Official PDF Report downloaded successfully to your device!'}
+              </span>
             </div>
           )}
         </div>
@@ -248,11 +345,19 @@ export const ExportPdfModal: React.FC<ExportPdfModalProps> = ({
           <button
             type="button"
             disabled={isExporting}
-            onClick={handleDownloadPDF}
+            onClick={handleDownload}
             className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/10 active:scale-95 transition disabled:opacity-50"
           >
             <Download className="w-4 h-4" />
-            <span>{isExporting ? 'Generating PDF...' : 'Download Official PDF'}</span>
+            <span>
+              {isExporting
+                ? exportFormat === 'docx'
+                  ? 'Generating Word (.docx)...'
+                  : 'Generating PDF...'
+                : exportFormat === 'docx'
+                  ? 'Download Word (.docx)'
+                  : 'Download Official PDF'}
+            </span>
           </button>
         </div>
       </div>

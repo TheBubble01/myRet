@@ -3,20 +3,20 @@ import { calculateAmount } from './currency';
 
 export const DEMO_USER: UserProfile = {
   id: 'usr-demo-001',
-  name: 'Mubarak Jibril Dederi',
+  name: 'Mubarak Dederi',
   designation: 'Site Construction Engineer',
   phone: '+234 803 456 7890',
-  email: 'elmubaraq69@gmail.com',
-  placement: 'Borno State Specialist Hospital Renovation - Phase II',
+  email: 'elmubaraq699@gmail.com',
+  placement: 'Durmawa Agile Project',
 };
 
 export const SUPERVISOR_USER: UserProfile = {
   id: 'usr-sup-002',
-  name: 'Engr. Aliyu Sanusi, FNSE',
+  name: 'Engr. Jamilu AZ',
   designation: 'Project Director & Lead Auditor',
   phone: '+234 802 987 6543',
-  email: 'auditor.sanusi@conbuild.ng',
-  placement: 'Borno State Specialist Hospital Renovation - Phase II',
+  email: 'auditor.jamilu@azgeneralservices.ng',
+  placement: 'Kano Agile Project - Lot 12',
 };
 
 export function createDemoRetirement(): {
