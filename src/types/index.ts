@@ -104,6 +104,7 @@ export type ActiveUtility =
   | 'central_expenditure'
   | 'hardcore'
   | 'overall_sites_retirement'
+  | 'overall_summary'
   | 'project_report'
   | 'other_utilities'
   | 'user_management';
@@ -134,7 +135,9 @@ export type SyncOperationType =
   | 'UPSERT_HARDCORE_TABLE'
   | 'DELETE_HARDCORE_TABLE'
   | 'UPSERT_OVERALL_SITES_RETIREMENT'
-  | 'DELETE_OVERALL_SITES_RETIREMENT';
+  | 'DELETE_OVERALL_SITES_RETIREMENT'
+  | 'UPSERT_OVERALL_SUMMARY'
+  | 'DELETE_OVERALL_SUMMARY';
 
 export interface CompanyHeaderConfig {
   companyName: string;
@@ -530,4 +533,114 @@ export interface OverallSitesFlatRow {
   siteRowSpan: number; // Number of rows belonging to this site group
   shadeHex: string; // 'FDEADA' (even siteIndex) or 'DBEEF3' (odd siteIndex)
 }
+
+// --- Stage 6: Overall Summary and Executive Summary (Admin-only) ---
+
+export type OverallSummaryExpenditureSourceType =
+  | 'overall_sites_retirement'
+  | 'artisan'
+  | 'central_expenditure'
+  | 'supply';
+
+export interface OverallSummaryExpenditureLink {
+  sourceType: OverallSummaryExpenditureSourceType;
+  sourceId: string; // Stable source table UUID
+  addedAt: string;
+  cachedName?: string; // Last-known name for missing-source warning clarity
+  cachedCode?: string; // Last-known code for missing-source warning clarity
+}
+
+export interface OverallSummaryFundingLink {
+  fundingId: string; // Stable Admin FundingBreakdown UUID
+  addedAt: string;
+  cachedName?: string;
+  cachedCode?: string;
+}
+
+export interface OverallSummary {
+  id: string; // Stable summary UUID
+  code: string; // Human-friendly identifier: OSM-XXXXXX
+  name: string; // e.g. 'December Project Summary'
+  expenditureLinks: OverallSummaryExpenditureLink[]; // Ordered, deduplicated by (sourceType, sourceId)
+  fundingLinks: OverallSummaryFundingLink[]; // Ordered, deduplicated by fundingId (Admin scope only)
+  comment: string; // Executive Summary comment entered by Admin
+  ownerId: string; // Admin user ID
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}
+
+export type OverallSummaryDateSupport = 'dated' | 'undated' | 'partial';
+
+export interface ResolvedExpenditureSource {
+  key: string; // Canonical `${sourceType}:${sourceId}`
+  sourceType: OverallSummaryExpenditureSourceType;
+  sourceTypeLabel: string;
+  sourceId: string;
+  code: string;
+  name: string;
+  siteName?: string;
+  status: 'resolved' | 'missing';
+  allTimeTotal: number; // Reused Stage 3-5 total accessor result (0 only when missing & flagged separately)
+  dateSupport: OverallSummaryDateSupport;
+  dateNote?: string;
+  periodTotal: number | null; // Null when a date range is active and source is undated/partial
+  cumulativeTotal: number | null; // Null when an endDate is active and source is undated/partial
+}
+
+export interface ResolvedFundingSource {
+  fundingId: string;
+  code: string;
+  name: string;
+  siteName?: string;
+  status: 'resolved' | 'missing' | 'non_admin_excluded';
+  receipts: FundingReceipt[];
+  periodReceipts: FundingReceipt[];
+  cumulativeReceipts: FundingReceipt[];
+  allTimeTotal: number;
+  periodTotal: number;
+  cumulativeTotal: number;
+}
+
+export interface PreparedOverallSummaryData {
+  summary: OverallSummary;
+  hasDateRange: boolean;
+  startDate?: string;
+  endDate?: string;
+  periodLabel: string;
+  expenditureRows: ResolvedExpenditureSource[];
+  fundingSources: ResolvedFundingSource[];
+  missingExpenditureCount: number;
+  missingFundingCount: number;
+  excludedNonAdminFundingCount: number;
+  undatedExpenditureSources: ResolvedExpenditureSource[];
+  canCalculateReliablePeriodBalance: boolean;
+  canCalculateReliableCumulativeBalance: boolean;
+  dateLimitationNotice: string | null;
+  // All-time (complete) Executive Summary figures
+  totalFundsReceived: number;
+  totalExpenditure: number; // Grand Total Summary (all linked resolved expenditure sources)
+  differenceBalance: number; // Signed: totalFundsReceived - totalExpenditure
+  // Period figures (bounded by [startDate, endDate] when date range provided)
+  periodFundsReceived: number;
+  periodDatedExpenditure: number;
+  periodTotalExpenditure: number | null;
+  periodDifferenceBalance: number | null;
+  // Cumulative figures (up to endDate when provided; else all linked records)
+  cumulativeFundsReceived: number;
+  cumulativeDatedExpenditure: number;
+  cumulativeTotalExpenditure: number | null;
+  cumulativeDifferenceBalance: number | null;
+  // Authoritative display figures consumed identically by UI, PDF, and DOCX
+  activeFundsReceived: number;
+  activeExpenditure: number;
+  activeDifferenceBalance: number;
+  activeScopeLabel: string;
+}
+
 

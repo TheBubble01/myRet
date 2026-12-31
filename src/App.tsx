@@ -37,6 +37,7 @@ import { ArtisansView } from './components/artisan/ArtisansView';
 import { CentralExpenditureView } from './components/centralExpenditure/CentralExpenditureView';
 import { HardcoreView } from './components/hardcore/HardcoreView';
 import { OverallSitesRetirementView } from './components/overallSites/OverallSitesRetirementView';
+import { OverallSummaryView } from './components/overallSummary/OverallSummaryView';
 import { useSystemTheme } from './hooks/useSystemTheme';
 
 type AppView = 'landing' | 'dashboard' | 'retirement_home' | 'trash' | 'admin_users';
@@ -761,6 +762,15 @@ export default function App() {
               }
             : undefined
         }
+        onOpenOverallSummary={
+          isUserAdmin(currentUser)
+            ? () => {
+                setActiveRetirement(null);
+                setActiveUtility('overall_summary');
+                setView('dashboard');
+              }
+            : undefined
+        }
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -815,6 +825,7 @@ export default function App() {
               activeUtility={activeUtility}
               onSelectUtility={setActiveUtility}
               canAccessOverallSites={isUserAdmin(currentUser)}
+              canAccessOverallSummary={isUserAdmin(currentUser)}
             />
 
             {activeUtility === 'funds_received' || activeUtility === 'disbursements' ? (
@@ -827,6 +838,8 @@ export default function App() {
               <HardcoreView currentUser={currentUser} />
             ) : activeUtility === 'overall_sites_retirement' && isUserAdmin(currentUser) ? (
               <OverallSitesRetirementView currentUser={currentUser} />
+            ) : activeUtility === 'overall_summary' && isUserAdmin(currentUser) ? (
+              <OverallSummaryView currentUser={currentUser} />
             ) : (
               <>
             {/* Dashboard Action Header */}

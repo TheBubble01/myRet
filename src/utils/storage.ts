@@ -32,6 +32,8 @@ import {
   OverallSitesRetirementSummary,
   OverallSitesRetirementTable,
   OverallSitesSiteEntry,
+  OverallSummary,
+  PreparedOverallSummaryData,
 } from '../types';
 import { DEMO_USER, createDemoRetirement, createConnectedDemoRetirement } from './demoData';
 import { generateUUID } from './codeGenerator';
@@ -62,6 +64,12 @@ import {
   calculateOverallSitesRetirementSummary,
   generateOverallSitesCode,
 } from './overallSitesCalculations';
+import {
+  deduplicateExpenditureLinks,
+  deduplicateFundingLinks,
+  generateOverallSummaryCode,
+  prepareOverallSummaryData,
+} from './overallSummaryCalculations';
 
 type SyncTrigger = (type: SyncOperationType, entityId: string, payload: any, retirementId?: string) => void;
 let globalSyncTrigger: SyncTrigger | null = null;
@@ -133,6 +141,7 @@ const STORAGE_KEYS = {
   CENTRAL_EXPENDITURE: 'myret_central_expenditure_tables',
   HARDCORE_TABLES: 'myret_hardcore_tables',
   OVERALL_SITES_RETIREMENT: 'myret_overall_sites_retirement_tables',
+  OVERALL_SUMMARIES: 'myret_overall_summaries',
 };
 
 export const DEFAULT_COMPANY_HEADER_CONFIG: CompanyHeaderConfig = {
@@ -2433,6 +2442,124 @@ class StorageService {
     return calculateOverallSitesRetirementSummary(table);
   }
 
+  // --- Stage 6: Overall Summary and Executive Summary (Admin-only) ---
+  private normalizeOverallSummary(raw: Partial<OverallSummary>): OverallSummary {
+    const now = new Date().toISOString();
+    return {
+      id: raw.id || generateUUID(),
+      code: raw.code || generateOverallSummaryCode(),
+      name: String(raw.name || 'Overall Summary').trim() || 'Overall Summary',
+      expenditureLinks: deduplicateExpenditureLinks(raw.expenditureLinks),
+      fundingLinks: deduplicateFundingLinks(raw.fundingLinks),
+      comment: typeof raw.comment === 'string' ? raw.comment : '',
+      ownerId: raw.ownerId || '',
+      ownerName: raw.ownerName || '',
+      ownerDesignation: raw.ownerDesignation || '',
+      ownerEmail: raw.ownerEmail || '',
+      createdAt: raw.createdAt || now,
+      updatedAt: raw.updatedAt || now,
+      isDemo: raw.isDemo,
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getOverallSummaries(options?: { ownerId?: string }): OverallSummary[] {
+    const raw = this.getItem<OverallSummary[]>(STORAGE_KEYS.OVERALL_SUMMARIES, []);
+    let list = (Array.isArray(raw) ? raw : []).map((s) => this.normalizeOverallSummary(s));
+    if (options?.ownerId) {
+      list = list.filter((s) => s.ownerId === options.ownerId);
+    }
+    return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getOverallSummaryById(id: string): OverallSummary | undefined {
+    return this.getOverallSummaries().find((s) => s.id === id);
+  }
+
+  saveOverallSummary(summary: OverallSummary, skipSync = false): OverallSummary {
+    const all = this.getOverallSummaries();
+    const existingIndex = all.findIndex((s) => s.id === summary.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeOverallSummary({
+      ...summary,
+      updatedAt: skipSync ? summary.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : summary.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.OVERALL_SUMMARIES, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_OVERALL_SUMMARY', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  /**
+   * Deletes an Overall Summary record ONLY.
+   * Preserves all original linked expenditure tables and Admin funding breakdowns.
+   */
+  deleteOverallSummary(id: string, skipSync = false): void {
+    const all = this.getOverallSummaries();
+    const existing = all.find((s) => s.id === id);
+    if (!existing) return;
+
+    this.setItem(
+      STORAGE_KEYS.OVERALL_SUMMARIES,
+      all.filter((s) => s.id !== id)
+    );
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_OVERALL_SUMMARY', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
+  /**
+   * Resolves and prepares an Overall Summary from current local source pools using the
+   * single shared calculation source (UI, PDF, and DOCX consume the exact same figures).
+   */
+  prepareOverallSummary(
+    summaryOrId: OverallSummary | string,
+    options?: { startDate?: string; endDate?: string; adminOwnerId?: string }
+  ): PreparedOverallSummaryData | undefined {
+    const summary =
+      typeof summaryOrId === 'string'
+        ? this.getOverallSummaryById(summaryOrId)
+        : this.normalizeOverallSummary(summaryOrId);
+    if (!summary) return undefined;
+
+    return prepareOverallSummaryData({
+      summary,
+      pools: {
+        overallSitesTables: this.getOverallSitesRetirementTables(),
+        artisanTables: this.getArtisanTables(),
+        centralExpenditureTables: this.getCentralExpenditureTables(),
+        supplyTables: this.getHardcoreTables(),
+        fundingBreakdowns: this.getFundingBreakdowns(),
+        adminOwnerId: options?.adminOwnerId || summary.ownerId || undefined,
+      },
+      startDate: options?.startDate,
+      endDate: options?.endDate,
+    });
+  }
+
   // --- Activity History ---
   getActivityLogs(retirementId: string): ActivityLog[] {
     const logs = this.getItem<ActivityLog[]>(STORAGE_KEYS.ACTIVITY_LOGS, []);
@@ -2570,6 +2697,15 @@ class StorageService {
     this.setItem(
       STORAGE_KEYS.OVERALL_SITES_RETIREMENT,
       allOverallSites.filter((t) => !t.isDemo)
+    );
+
+    const allOverallSummaries = this.getItem<OverallSummary[]>(
+      STORAGE_KEYS.OVERALL_SUMMARIES,
+      []
+    );
+    this.setItem(
+      STORAGE_KEYS.OVERALL_SUMMARIES,
+      allOverallSummaries.filter((s) => !s.isDemo)
     );
   }
 

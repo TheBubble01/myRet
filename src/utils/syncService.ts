@@ -16,6 +16,7 @@ import {
   CentralExpenditureTable,
   HardcoreTable,
   OverallSitesRetirementTable,
+  OverallSummary,
 } from '../types';
 import { generateUUID } from './codeGenerator';
 import { calculateAmount } from './currency';
@@ -275,6 +276,10 @@ class SyncService {
     } else if (type === 'DELETE_OVERALL_SITES_RETIREMENT') {
       this.queue = this.queue.filter(
         (item) => !(item.type === 'UPSERT_OVERALL_SITES_RETIREMENT' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_OVERALL_SUMMARY') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UPSERT_OVERALL_SUMMARY' && item.entityId === entityId)
       );
     }
 
@@ -613,6 +618,22 @@ class SyncService {
           item.status = 'pending';
           item.lastError =
             'Stage 5 migration (20261231000600_overall_sites_retirement.sql) not yet applied in Supabase.';
+          this.saveQueue();
+          continue;
+        }
+
+        // If the optional Stage 6 migration has not yet been applied in Supabase,
+        // keep Overall Summary items pending locally without blocking sync.
+        const isStage6Op =
+          item.type === 'UPSERT_OVERALL_SUMMARY' ||
+          item.type === 'DELETE_OVERALL_SUMMARY';
+        if (isStage6Op && isMissingTableErr) {
+          console.info(
+            '[SyncService] Stage 6 Overall Summaries table not yet deployed in Supabase; keeping records cached locally and pending cloud deployment.'
+          );
+          item.status = 'pending';
+          item.lastError =
+            'Stage 6 migration (20261231000700_overall_summary.sql) not yet applied in Supabase.';
           this.saveQueue();
           continue;
         }
@@ -1501,6 +1522,55 @@ class SyncService {
         break;
       }
 
+      case 'UPSERT_OVERALL_SUMMARY': {
+        const summary: OverallSummary = item.payload;
+        if (!summary || summary.isDemo) return;
+        if (summary.ownerId && summary.ownerId !== currentUserId) {
+          console.warn(
+            '[SyncService] Skip overall summary upload: user is not owner',
+            summary.id
+          );
+          return;
+        }
+
+        const { error } = await supabase.from('overall_summaries').upsert({
+          id: summary.id,
+          code: summary.code,
+          name: summary.name,
+          expenditure_links: summary.expenditureLinks || [],
+          funding_links: summary.fundingLinks || [],
+          comment: summary.comment || '',
+          owner_id: currentUserId,
+          owner_name: summary.ownerName,
+          owner_designation: summary.ownerDesignation,
+          owner_email: summary.ownerEmail,
+          created_at: summary.createdAt || new Date().toISOString(),
+          updated_at: summary.updatedAt || new Date().toISOString(),
+        });
+        if (error) throw error;
+
+        const local = storage.getOverallSummaryById(summary.id);
+        if (local && local.updatedAt === summary.updatedAt) {
+          storage.saveOverallSummary(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_OVERALL_SUMMARY': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('overall_summaries')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
       default:
         console.warn('[SyncService] Unknown sync operation:', item.type);
     }
@@ -2261,6 +2331,62 @@ class SyncService {
         }
       } catch {
         // Gracefully ignore if Stage 5 migration has not yet been applied
+      }
+
+      // --- Pull Stage 6 Overall Summaries (Admin-only, isolated) ---
+      try {
+        const { data: cloudOsm, error: osmErr } = await supabase
+          .from('overall_summaries')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (!osmErr && Array.isArray(cloudOsm)) {
+          const pendingOsmIds = new Set<string>();
+          for (const q of this.queue) {
+            if (
+              q.type === 'UPSERT_OVERALL_SUMMARY' ||
+              q.type === 'DELETE_OVERALL_SUMMARY'
+            ) {
+              pendingOsmIds.add(q.entityId);
+            }
+          }
+
+          const cloudOsmIds = new Set<string>();
+          for (const row of cloudOsm) {
+            cloudOsmIds.add(row.id);
+            if (pendingOsmIds.has(row.id)) continue;
+
+            storage.saveOverallSummary(
+              {
+                id: row.id,
+                code: row.code,
+                name: row.name || 'Overall Summary',
+                expenditureLinks: Array.isArray(row.expenditure_links) ? row.expenditure_links : [],
+                fundingLinks: Array.isArray(row.funding_links) ? row.funding_links : [],
+                comment: typeof row.comment === 'string' ? row.comment : '',
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          const localOsm = storage.getOverallSummaries({ ownerId: currentUserId });
+          for (const losm of localOsm) {
+            if (losm.isDemo || pendingOsmIds.has(losm.id)) continue;
+            if (!cloudOsmIds.has(losm.id) && !losm.hasSyncedToCloud) {
+              this.enqueue('UPSERT_OVERALL_SUMMARY', losm.id, losm);
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 6 migration has not yet been applied
       }
 
       if (typeof navigator !== 'undefined' && navigator.onLine) {

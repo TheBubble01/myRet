@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileSpreadsheet, BarChart3, Wrench, Sparkles, Users, Wallet, Hammer, Landmark, Truck, Layers } from 'lucide-react';
+import { FileSpreadsheet, BarChart3, Wrench, Sparkles, Users, Wallet, Hammer, Landmark, Truck, Layers, PieChart } from 'lucide-react';
 import { ActiveUtility } from '../../types';
 
 interface UtilitiesNavProps {
@@ -7,6 +7,7 @@ interface UtilitiesNavProps {
   onSelectUtility: (utility: ActiveUtility) => void;
   isAdmin?: boolean;
   canAccessOverallSites?: boolean;
+  canAccessOverallSummary?: boolean;
 }
 
 export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
@@ -14,6 +15,7 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
   onSelectUtility,
   isAdmin = false,
   canAccessOverallSites = false,
+  canAccessOverallSummary = false,
 }) => {
   return (
     <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-2.5 sm:p-3 mb-6">
@@ -201,7 +203,38 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
           </button>
         )}
 
-        {/* 7. User Management - Admin Only */}
+        {/* 7. Overall Summary - Admin Only (Stage 6) */}
+        {canAccessOverallSummary && (
+          <button
+            onClick={() => onSelectUtility('overall_summary')}
+            className={`flex items-center gap-3 p-3 rounded-xl border text-left transition ${
+              activeUtility === 'overall_summary'
+                ? 'bg-amber-500/15 border-amber-500/80 text-white shadow-sm'
+                : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+            }`}
+          >
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm flex-shrink-0 ${
+                activeUtility === 'overall_summary'
+                  ? 'bg-amber-500 text-slate-950'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              <PieChart className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-white truncate">Overall Summary</span>
+                <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse flex-shrink-0" />
+              </div>
+              <p className="text-[11px] text-amber-400 font-medium truncate">
+                Admin &bull; Executive Summary
+              </p>
+            </div>
+          </button>
+        )}
+
+        {/* 8. User Management - Admin Only */}
         {isAdmin && (
           <button
             onClick={() => onSelectUtility('user_management')}
