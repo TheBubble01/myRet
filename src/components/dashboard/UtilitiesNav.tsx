@@ -139,7 +139,7 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
           </div>
         </button>
 
-        {/* 5. HARDCORE - Active (Stage 4) */}
+        {/* 5. Supply - Active (Stage 4) */}
         <button
           onClick={() => onSelectUtility('hardcore')}
           className={`flex items-center gap-3 p-3 rounded-xl border text-left transition ${
@@ -159,11 +159,11 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-bold text-white truncate">HARDCORE</span>
+              <span className="text-xs font-bold text-white truncate">Supply</span>
               <span className="w-2 h-2 rounded-full bg-orange-400 animate-pulse flex-shrink-0" />
             </div>
             <p className="text-[11px] text-orange-400 font-medium truncate">
-              Active &bull; Rate &times; Trips
+              Active &bull; Rate &times; Quantity
             </p>
           </div>
         </button>

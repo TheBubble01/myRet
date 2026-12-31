@@ -17,6 +17,7 @@ import { storage } from '../../utils/storage';
 import { formatNaira } from '../../utils/currency';
 import {
   calculateHardcoreSummary,
+  formatQuantityDisplay,
   getHardcoreTableTotal,
 } from '../../utils/hardcoreCalculations';
 import {
@@ -94,7 +95,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
     storage.deleteHardcoreTable(deletingTable.id);
     setStatusMessage({
       type: 'success',
-      text: `Deleted HARDCORE table "${deletingTable.name}" (${deletingTable.code}). Retirements and Funding records remain untouched.`,
+      text: `Deleted Supply table "${deletingTable.name}" (${deletingTable.code}). Retirements and Funding records remain untouched.`,
     });
     setDeletingTable(null);
     setRefreshTick((t) => t + 1);
@@ -123,14 +124,14 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
         <div>
           <div className="flex items-center gap-2 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-              HARDCORE
+              Supply
             </h1>
             <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded border bg-orange-950/60 text-orange-300 border-orange-800/80">
-              Rate × Trips
+              Rate × Quantity
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            Track hardcore supply trips with automatic Amount calculation (Rate × Trips) and configurable columns. Independent from retirements and funding.
+            Track material deliveries (Hardcore, Filling Soil, Gravel, Wood, Plywood, and more) with automatic Amount calculation (Rate × Quantity) and configurable columns. Independent from retirements and funding.
           </p>
         </div>
 
@@ -140,7 +141,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
           className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/10 active:scale-95 transition"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
-          <span>Create HARDCORE Table</span>
+          <span>Create Supply</span>
         </button>
       </div>
 
@@ -178,7 +179,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
           </div>
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              HARDCORE Tables
+              Supply Tables
             </p>
             <p className="text-xl font-black text-white tabular-nums">
               {visibleTables.length}
@@ -192,10 +193,10 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
           </div>
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Total Trips
+              Total Quantity
             </p>
             <p className="text-xl font-black text-white tabular-nums">
-              {combinedStats.totalTrips}
+              {formatQuantityDisplay(combinedStats.totalTrips)}
             </p>
           </div>
         </div>
@@ -238,7 +239,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
           {searchQuery.trim() ? (
             <>
               <h3 className="text-sm font-bold text-white">
-                No HARDCORE tables match &ldquo;{searchQuery.trim()}&rdquo;
+                No Supply tables match &ldquo;{searchQuery.trim()}&rdquo;
               </h3>
               <button
                 type="button"
@@ -250,9 +251,9 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
             </>
           ) : (
             <>
-              <h3 className="text-sm font-bold text-white">No HARDCORE tables yet</h3>
+              <h3 className="text-sm font-bold text-white">No Supply tables yet</h3>
               <p className="text-xs text-slate-400 max-w-md mx-auto">
-                Create an independent HARDCORE table to enter Rate and Trips and calculate Amount automatically.
+                Create an independent Supply table to enter Rate and Quantity (decimals supported) and calculate Amount automatically.
               </p>
               <button
                 type="button"
@@ -260,7 +261,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 transition"
               >
                 <Plus className="w-4 h-4 stroke-[3]" />
-                <span>Create HARDCORE Table</span>
+                <span>Create Supply</span>
               </button>
             </>
           )}
@@ -301,7 +302,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Rows3 className="w-3.5 h-3.5 text-slate-500" />
-                        <span>{summary.totalTrips} trips</span>
+                        <span>{formatQuantityDisplay(summary.totalTrips)} qty</span>
                       </span>
                     </div>
                   </div>
@@ -378,7 +379,7 @@ export const HardcoreView: React.FC<HardcoreViewProps> = ({ currentUser }) => {
                   Delete &ldquo;{deletingTable.name}&rdquo;?
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  This permanently removes HARDCORE table{' '}
+                  This permanently removes Supply table{' '}
                   <strong className="text-slate-200">{deletingTable.code}</strong> and its{' '}
                   {deletingTable.entries.length} row(s). Retirements and Funding records will not be affected.
                 </p>

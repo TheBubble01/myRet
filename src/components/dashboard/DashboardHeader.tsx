@@ -315,7 +315,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                   >
                     <span className="flex items-center gap-2.5">
                       <Truck className="w-4 h-4 text-orange-400 flex-shrink-0" />
-                      <span>HARDCORE</span>
+                      <span>Supply</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
                   </button>

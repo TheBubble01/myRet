@@ -72,11 +72,11 @@ function buildSafeFileName(
   extension: 'pdf' | 'docx'
 ): string {
   const safeCode = (table.code || 'HDC').trim().replace(/[\\/:*?"<>|]+/g, '_');
-  const safeName = (table.name || 'HARDCORE')
+  const safeName = (table.name || 'Supply')
     .trim()
     .replace(/\s+/g, '_')
     .replace(/[\\/:*?"<>|]+/g, '_');
-  return `${safeCode}_${safeName}_HARDCORE.${extension}`;
+  return `${safeCode}_${safeName}_Supply.${extension}`;
 }
 
 function getHeaderFields() {
@@ -188,7 +188,7 @@ export async function generateHardcorePDF(table: HardcoreTable): Promise<jsPDF> 
   doc.setTextColor(245, 158, 11);
   doc.setFont(fontName, 'bold');
   doc.setFontSize(9.5);
-  doc.text('HARDCORE', textStartX, ty);
+  doc.text('SUPPLY', textStartX, ty);
   ty += 4;
 
   doc.setTextColor(226, 232, 240);
@@ -230,7 +230,7 @@ export async function generateHardcorePDF(table: HardcoreTable): Promise<jsPDF> 
   doc.setFont(fontName, 'normal');
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(8.5);
-  doc.text(table.name || 'HARDCORE', marginX + 30, currentY + 6.5);
+  doc.text(table.name || 'Supply', marginX + 30, currentY + 6.5);
   doc.text(table.siteName || '—', marginX + 30, currentY + 13);
   doc.text(table.ownerName || 'User', pageWidth / 2 + 36, currentY + 6.5);
   doc.text(new Date().toLocaleDateString('en-GB'), pageWidth / 2 + 36, currentY + 13);
@@ -373,7 +373,7 @@ export async function generateHardcorePDF(table: HardcoreTable): Promise<jsPDF> 
     doc.setTextColor(100, 116, 139);
     doc.setFont(fontName, 'normal');
     doc.text(
-      `${header.companyName} | HARDCORE: ${table.name}${table.siteName ? ` | ${table.siteName}` : ''} | ${table.code}`,
+      `${header.companyName} | SUPPLY: ${table.name}${table.siteName ? ` | ${table.siteName}` : ''} | ${table.code}`,
       marginX,
       pageHeight - 7
     );
@@ -468,7 +468,7 @@ export async function generateHardcoreDOCX(table: HardcoreTable): Promise<Blob> 
     }),
     new Paragraph({
       spacing: { after: 25 },
-      children: [new TextRun({ text: 'HARDCORE', font, size: 19, bold: true, color: 'F59E0B' })],
+      children: [new TextRun({ text: 'SUPPLY', font, size: 19, bold: true, color: 'F59E0B' })],
     }),
   ];
   if (header.address) {
@@ -547,7 +547,7 @@ export async function generateHardcoreDOCX(table: HardcoreTable): Promise<Blob> 
                 spacing: { after: 30 },
                 children: [
                   new TextRun({ text: 'TABLE NAME: ', font, size: 16, bold: true, color: '475569' }),
-                  new TextRun({ text: table.name || 'HARDCORE', font, size: 17, bold: true, color: '0F172A' }),
+                  new TextRun({ text: table.name || 'Supply', font, size: 17, bold: true, color: '0F172A' }),
                 ],
               }),
               new Paragraph({
@@ -837,7 +837,7 @@ export async function generateHardcoreDOCX(table: HardcoreTable): Promise<Blob> 
                 alignment: AlignmentType.RIGHT,
                 children: [
                   new TextRun({
-                    text: `${header.companyName} | HARDCORE: ${table.name}${table.siteName ? ` | ${table.siteName}` : ''} | ${table.code}   —   Page `,
+                    text: `${header.companyName} | SUPPLY: ${table.name}${table.siteName ? ` | ${table.siteName}` : ''} | ${table.code}   —   Page `,
                     font,
                     size: 14,
                     color: '64748B',

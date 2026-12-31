@@ -52,6 +52,7 @@ import {
   calculateHardcoreSummary,
   generateHardcoreCode,
   normalizeHardcoreColumns,
+  roundQuantity,
 } from './hardcoreCalculations';
 
 type SyncTrigger = (type: SyncOperationType, entityId: string, payload: any, retirementId?: string) => void;
@@ -2185,15 +2186,15 @@ class StorageService {
     return calculateCentralExpenditureSummary(table);
   }
 
-  // --- Stage 4: HARDCORE ---
+  // --- Stage 4: Supply (internal storage key retained for compatibility with existing HARDCORE records) ---
   private normalizeHardcoreTable(raw: Partial<HardcoreTable>): HardcoreTable {
     const now = new Date().toISOString();
     const columns = normalizeHardcoreColumns(raw.columns);
     const entries: HardcoreEntry[] = Array.isArray(raw.entries)
       ? raw.entries.map((e) => {
           const rate = Math.max(0, roundMoney(Number(e?.rate) || 0));
-          const rawTrips = Number(e?.trips);
-          const trips = Number.isFinite(rawTrips) && rawTrips >= 0 ? Math.floor(rawTrips) : 0;
+          const rawQty = Number(e?.trips);
+          const trips = Number.isFinite(rawQty) && rawQty >= 0 ? roundQuantity(rawQty) : 0;
           const customValues: Record<string, string | number> =
             e?.customValues && typeof e.customValues === 'object' && !Array.isArray(e.customValues)
               ? { ...e.customValues }
@@ -2212,7 +2213,7 @@ class StorageService {
     return {
       id: raw.id || generateUUID(),
       code: raw.code || generateHardcoreCode(),
-      name: String(raw.name || 'HARDCORE').trim() || 'HARDCORE',
+      name: String(raw.name || 'Supply').trim() || 'Supply',
       siteName: String(raw.siteName || '').trim(),
       columns,
       entries,

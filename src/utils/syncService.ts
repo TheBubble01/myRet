@@ -2085,7 +2085,7 @@ class SyncService {
         // Gracefully ignore if Stage 4 migration has not yet been applied
       }
 
-      // --- Pull Stage 4 HARDCORE Tables (isolated) ---
+      // --- Pull Stage 4 Supply Tables (internal table: hardcore_tables, isolated) ---
       try {
         const { data: cloudHardcore, error: hdcErr } = await supabase
           .from('hardcore_tables')
@@ -2109,7 +2109,7 @@ class SyncService {
               {
                 id: row.id,
                 code: row.code,
-                name: row.name || 'HARDCORE',
+                name: row.name || 'Supply',
                 siteName: row.site_name || '',
                 columns:
                   Array.isArray(row.columns) && row.columns.length > 0

@@ -387,22 +387,22 @@ export interface CentralExpenditureSummary {
   total: number;
 }
 
-// --- Stage 4: HARDCORE ---
+// --- Stage 4: Supply (internal identifiers retained for compatibility with existing HARDCORE records) ---
 
 export type HardcoreBuiltInColumnRole = 'rate' | 'trips' | 'amount';
 
 export interface HardcoreColumn {
   id: string; // Stable column ID ('hardcore_rate' | 'hardcore_trips' | 'hardcore_amount' for built-in, UUID for custom)
-  label: string; // User-defined column header title
-  type: ArtisanColumnType; // Built-in Rate/Amount are 'amount', Trips is 'number'; custom columns allow text/date/number/amount
+  label: string; // User-defined column header title (defaults: Rate, Quantity, Amount)
+  type: ArtisanColumnType; // Built-in Rate/Amount are 'amount', Quantity is 'number'; custom columns allow text/date/number/amount
   builtInRole?: HardcoreBuiltInColumnRole; // Locks calculation role & prevents deletion/incompatible type change
 }
 
 export interface HardcoreEntry {
   id: string;
   rate: number; // Non-negative monetary value in Naira
-  trips: number; // Non-negative whole number
-  amount: number; // Calculated: Rate × Trips
+  trips: number; // Quantity (non-negative whole or decimal value; field name retained for compatibility)
+  amount: number; // Calculated: Rate × Quantity
   customValues?: Record<string, string | number>; // Optional custom column values keyed by HardcoreColumn.id
   createdAt: string;
   updatedAt: string;
@@ -411,9 +411,9 @@ export interface HardcoreEntry {
 export interface HardcoreTable {
   id: string; // Stable table identifier
   code: string; // Human-friendly identifier: e.g. HDC-7K4M2P
-  name: string; // Default 'HARDCORE'
+  name: string; // Default 'Supply' (existing HARDCORE & custom names preserved)
   siteName: string; // Optional site/project association
-  columns?: HardcoreColumn[]; // Optional configurable column layout (defaults to Rate, Trips, Amount)
+  columns?: HardcoreColumn[]; // Optional configurable column layout (defaults to Rate, Quantity, Amount)
   entries: HardcoreEntry[];
   ownerId: string;
   ownerName: string;

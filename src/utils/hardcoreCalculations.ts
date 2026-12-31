@@ -16,7 +16,7 @@ import {
 import { calculateAmount, formatNaira } from './currency';
 import { roundMoney } from './fundingCalculations';
 
-// Stable built-in column identifiers (preserved across rename & reorder)
+// Stable built-in column identifiers (preserved for full compatibility with existing records)
 export const HARDCORE_RATE_COL_ID = 'hardcore_rate';
 export const HARDCORE_TRIPS_COL_ID = 'hardcore_trips';
 export const HARDCORE_AMOUNT_COL_ID = 'hardcore_amount';
@@ -24,7 +24,30 @@ export const HARDCORE_AMOUNT_COL_ID = 'hardcore_amount';
 const VALID_CUSTOM_TYPES: ArtisanColumnType[] = ['text', 'date', 'number', 'amount'];
 
 /**
- * Generates human-friendly HARDCORE code: HDC-XXXXXX
+ * Strips IEEE 754 floating-point drift from decimal quantities while preserving
+ * exact entered values (e.g. 0.5, 1.25, 2.5, 10.75).
+ */
+export function roundQuantity(value: number): number {
+  if (!Number.isFinite(value) || value < 0) return 0;
+  return Math.round((value + Number.EPSILON) * 1e6) / 1e6;
+}
+
+/**
+ * Formats a numeric Supply quantity cleanly without truncating decimals or adding
+ * trailing zeros (e.g. 4 -> "4", 2.5 -> "2.5", 1.75 -> "1.75", 0.5 -> "0.5").
+ */
+export function formatQuantityDisplay(value: number | string | null | undefined): string {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num < 0) return '0';
+  const cleaned = roundQuantity(num);
+  return cleaned.toLocaleString('en-NG', {
+    useGrouping: true,
+    maximumFractionDigits: 6,
+  });
+}
+
+/**
+ * Generates human-friendly Supply table code: HDC-XXXXXX (kept for compatibility with existing codes).
  * Excludes ambiguous characters: 0, O, 1, I, L.
  */
 export function generateHardcoreCode(): string {
@@ -37,7 +60,7 @@ export function generateHardcoreCode(): string {
 }
 
 /**
- * Default column structure for every new and legacy HARDCORE table
+ * Default column structure for every new and legacy Supply table
  * (S/N is always auto-generated).
  */
 export function createDefaultHardcoreColumns(): HardcoreColumn[] {
@@ -50,7 +73,7 @@ export function createDefaultHardcoreColumns(): HardcoreColumn[] {
     },
     {
       id: HARDCORE_TRIPS_COL_ID,
-      label: 'Trips',
+      label: 'Quantity',
       type: 'number',
       builtInRole: 'trips',
     },
@@ -75,7 +98,7 @@ function getBuiltInTemplate(role: HardcoreBuiltInColumnRole): HardcoreColumn {
     case 'trips':
       return {
         id: HARDCORE_TRIPS_COL_ID,
-        label: 'Trips',
+        label: 'Quantity',
         type: 'number',
         builtInRole: 'trips',
       };
@@ -90,10 +113,12 @@ function getBuiltInTemplate(role: HardcoreBuiltInColumnRole): HardcoreColumn {
 }
 
 /**
- * Normalises a HARDCORE table's column definitions:
- * - Supplies default Rate / Trips / Amount columns for legacy tables without config.
+ * Normalises a Supply table's column definitions:
+ * - Supplies default Rate / Quantity / Amount columns for legacy tables without config.
+ * - Upgrades the legacy default label "Trips" to "Quantity" automatically while
+ *   preserving any user-customised label (e.g. "Bags", "Loads", "Cubic Metres").
  * - Preserves custom column IDs, labels, types, and user-defined column order.
- * - Guarantees built-in Rate, Trips, and Amount columns always exist with their
+ * - Guarantees built-in Rate, Quantity, and Amount columns always exist with their
  *   locked calculation roles and compatible types (never deleted or duplicated).
  */
 export function normalizeHardcoreColumns(raw?: HardcoreColumn[] | null): HardcoreColumn[] {
@@ -118,7 +143,12 @@ export function normalizeHardcoreColumns(raw?: HardcoreColumn[] | null): Hardcor
     if (inferredRole === 'rate' || inferredRole === 'trips' || inferredRole === 'amount') {
       if (seenRoles.has(inferredRole)) continue;
       const template = getBuiltInTemplate(inferredRole);
-      const label = String(col.label ?? '').trim() || template.label;
+      const rawLabel = String(col.label ?? '').trim();
+      // Auto-display "Quantity" for the legacy default "Trips" label; preserve custom labels
+      const label =
+        inferredRole === 'trips' && (!rawLabel || rawLabel.toLowerCase() === 'trips')
+          ? 'Quantity'
+          : rawLabel || template.label;
       seenRoles.add(inferredRole);
       seenIds.add(template.id);
       result.push({
@@ -154,9 +184,9 @@ export function normalizeHardcoreColumns(raw?: HardcoreColumn[] | null): Hardcor
 }
 
 /**
- * Returns true if the column contributes to HARDCORE financial totals.
+ * Returns true if the column contributes to Supply financial totals.
  * Only the built-in calculated Amount column and custom Amount columns count.
- * Built-in Rate (unit rate), Trips, and custom Text/Date/Number columns are excluded.
+ * Built-in Rate (unit rate), Quantity, and custom Text/Date/Number columns are excluded.
  */
 export function isHardcoreFinancialTotalColumn(col: HardcoreColumn): boolean {
   if (col.builtInRole === 'amount') return true;
@@ -191,44 +221,51 @@ export function parseHardcoreRate(
 }
 
 /**
- * Validates Trips: must be a valid non-negative whole number (integer).
+ * Validates Quantity: must be a valid non-negative whole or decimal number
+ * (e.g. 0.5, 1.25, 2.5, 4, 10.75). Rejects blank, negative, and non-numeric values.
  */
-export function parseHardcoreTrips(
+export function parseHardcoreQuantity(
   raw: string | number
 ): { value: number | null; error?: string } {
   if (typeof raw === 'number') {
-    if (!Number.isFinite(raw) || raw < 0 || !Number.isInteger(raw)) {
-      return { value: null, error: 'Trips must be a non-negative whole number.' };
+    if (!Number.isFinite(raw) || raw < 0) {
+      return { value: null, error: 'Quantity must be a non-negative number.' };
     }
-    return { value: raw };
+    return { value: roundQuantity(raw) };
   }
   const cleaned = String(raw ?? '').trim().replace(/[,\s]/g, '');
   if (!cleaned) {
-    return { value: null, error: 'Trips is required.' };
+    return { value: null, error: 'Quantity is required.' };
   }
-  if (!/^\d+$/.test(cleaned)) {
-    return { value: null, error: 'Trips must be a non-negative whole number.' };
+  if (!/^-?\d+(\.\d+)?$/.test(cleaned)) {
+    return { value: null, error: 'Enter a valid numeric Quantity (decimals allowed).' };
   }
   const parsed = Number(cleaned);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    return { value: null, error: 'Trips must be a valid non-negative whole number.' };
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    return { value: null, error: 'Quantity cannot be negative.' };
   }
-  return { value: parsed };
+  return { value: roundQuantity(parsed) };
 }
 
 /**
- * Authoritative HARDCORE row calculation: Amount = Rate × Trips.
- * Uses the application's existing calculateAmount helper for monetary precision.
+ * Backwards-compatible alias for parseHardcoreQuantity (now accepts decimals).
  */
-export function calculateHardcoreRowAmount(rate: number, trips: number): number {
+export const parseHardcoreTrips = parseHardcoreQuantity;
+
+/**
+ * Authoritative Supply row calculation: Amount = Rate × Quantity.
+ * Supports whole and fractional quantities (e.g. 0.5, 1.25, 2.5, 10.75)
+ * without truncating or rounding Quantity, and applies shared monetary rounding
+ * precision to the calculated Amount.
+ */
+export function calculateHardcoreRowAmount(rate: number, quantity: number): number {
   const safeRate = Number.isFinite(rate) && rate >= 0 ? rate : 0;
-  const safeTrips =
-    Number.isFinite(trips) && trips >= 0 && Number.isInteger(trips) ? trips : 0;
-  return roundMoney(calculateAmount(safeRate, safeTrips));
+  const safeQty = Number.isFinite(quantity) && quantity >= 0 ? quantity : 0;
+  return roundMoney(calculateAmount(safeRate, safeQty));
 }
 
 /**
- * Sums all calculated HARDCORE base row amounts (recomputing from Rate × Trips for safety).
+ * Sums all calculated Supply base row amounts (recomputing from Rate × Quantity for safety).
  */
 export function calculateHardcoreTotal(entries: HardcoreEntry[]): number {
   const sum = (entries || []).reduce((acc, entry) => {
@@ -261,7 +298,7 @@ export function inspectHardcoreColumnTypeChange(
 }
 
 /**
- * Formats any HARDCORE cell value (built-in or custom) for preview tables, PDF, and DOCX exports.
+ * Formats any Supply cell value (built-in or custom) for preview tables, PDF, and DOCX exports.
  */
 export function formatHardcoreCellDisplay(
   entry: HardcoreEntry,
@@ -271,8 +308,7 @@ export function formatHardcoreCellDisplay(
     return formatNaira(Number(entry?.rate) || 0);
   }
   if (col.builtInRole === 'trips') {
-    const rawTrips = Number(entry?.trips);
-    return Number.isFinite(rawTrips) && rawTrips >= 0 ? String(Math.floor(rawTrips)) : '0';
+    return formatQuantityDisplay(entry?.trips);
   }
   if (col.builtInRole === 'amount') {
     return formatNaira(calculateHardcoreRowAmount(Number(entry?.rate), Number(entry?.trips)));
@@ -281,18 +317,20 @@ export function formatHardcoreCellDisplay(
 }
 
 /**
- * Calculates full HARDCORE totals across built-in calculated Amount and any custom Amount columns.
- * - Built-in Rate (unit rate), Trips, and custom Text/Date/Number columns are strictly excluded.
+ * Calculates full Supply totals across built-in calculated Amount and any custom Amount columns.
+ * - Built-in Rate (unit rate), Quantity, and custom Text/Date/Number columns are strictly excluded.
  * - Preserves configured column order for Subtotals rendering.
  */
 export function calculateHardcoreTableTotals(table: HardcoreTable): HardcoreTableTotals {
   const columns = normalizeHardcoreColumns(table.columns);
   const entries = table.entries || [];
   const baseAmountTotal = calculateHardcoreTotal(entries);
-  const totalTrips = entries.reduce((sum, e) => {
-    const t = Number(e?.trips);
-    return Number.isInteger(t) && t > 0 ? sum + t : sum;
-  }, 0);
+  const totalTrips = roundQuantity(
+    entries.reduce((sum, e) => {
+      const q = Number(e?.trips);
+      return Number.isFinite(q) && q > 0 ? sum + q : sum;
+    }, 0)
+  );
 
   const amountColumnTotals: HardcoreAmountColumnTotal[] = [];
   const customAmountTotals: HardcoreAmountColumnTotal[] = [];
@@ -351,7 +389,7 @@ export function calculateHardcoreTableTotals(table: HardcoreTable): HardcoreTabl
 }
 
 /**
- * Computes safe merged-cell spans for HARDCORE footer rows:
+ * Computes safe merged-cell spans for Supply footer rows:
  * - Subtotals row (shown only when multiple financial-total columns exist):
  *   Merges S/N plus all leading non-total columns right before the first
  *   financial-total column so no monetary subtotal is ever covered or hidden.
@@ -380,7 +418,7 @@ export function getHardcoreFooterSpans(columns: HardcoreColumn[]): {
 
 /**
  * Builds a complete summary object for reusable consumption by future Overall Summary linking.
- * `total` equals base Amount (Rate × Trips) plus all custom Amount columns.
+ * `total` equals base Amount (Rate × Quantity) plus all custom Amount columns.
  */
 export function calculateHardcoreSummary(table: HardcoreTable): HardcoreSummary {
   const totals = calculateHardcoreTableTotals(table);

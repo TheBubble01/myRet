@@ -38,8 +38,8 @@ import {
   inspectHardcoreColumnTypeChange,
   isHardcoreFinancialTotalColumn,
   normalizeHardcoreColumns,
+  parseHardcoreQuantity,
   parseHardcoreRate,
-  parseHardcoreTrips,
 } from '../../utils/hardcoreCalculations';
 import {
   exportHardcoreDOCX,
@@ -85,12 +85,12 @@ const BUILT_IN_ROLE_META: Record<
     badgeClass: 'bg-amber-950/60 text-amber-300 border-amber-800/70',
   },
   trips: {
-    badge: 'Trips · Integer',
-    hint: 'Editable whole-number input (excluded from financial total)',
+    badge: 'Quantity · Decimal',
+    hint: 'Editable numeric input supporting decimals (excluded from financial total)',
     badgeClass: 'bg-orange-950/60 text-orange-300 border-orange-800/70',
   },
   amount: {
-    badge: 'Auto · Rate × Trips',
+    badge: 'Auto · Rate × Quantity',
     hint: 'Read-only calculated column (included in totals)',
     badgeClass: 'bg-emerald-950/60 text-emerald-300 border-emerald-800/70',
   },
@@ -125,7 +125,7 @@ function buildInitialDraft(
   return {
     id: generateUUID(),
     code: generateHardcoreCode(),
-    name: 'HARDCORE',
+    name: 'Supply',
     siteName: '',
     columns: createDefaultHardcoreColumns(),
     entries: [],
@@ -204,7 +204,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
   }, [currentUser.id, isOpen]);
 
   const liveRateCheck = useMemo(() => parseHardcoreRate(rateInput), [rateInput]);
-  const liveTripsCheck = useMemo(() => parseHardcoreTrips(tripsInput), [tripsInput]);
+  const liveTripsCheck = useMemo(() => parseHardcoreQuantity(tripsInput), [tripsInput]);
 
   const previewAmount = useMemo(() => {
     if (liveRateCheck.value === null || liveTripsCheck.value === null) return null;
@@ -283,7 +283,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
 
     setDraft((prev) => ({
       ...prev,
-      name: configDraft.name.trim() || 'HARDCORE',
+      name: configDraft.name.trim() || 'Supply',
       siteName: configDraft.siteName.trim(),
       columns: cleanedColumns,
       entries:
@@ -315,7 +315,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
     setConfigError(null);
     setStatusMessage({
       type: 'success',
-      text: 'Table configuration updated. Click "Save Table" to persist all changes.',
+      text: 'Table configuration updated. Click "Save Supply" to persist all changes.',
     });
   };
 
@@ -411,7 +411,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
     const col = configDraft.columns.find((c) => c.id === columnId);
     if (!col) return;
     if (col.builtInRole) {
-      setConfigError('Built-in Rate, Trips, and Amount columns cannot be removed.');
+      setConfigError('Built-in Rate, Quantity, and Amount columns cannot be removed.');
       setDeletingColumnId(null);
       return;
     }
@@ -464,11 +464,11 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
       });
       return;
     }
-    const tripsRes = parseHardcoreTrips(tripsInput);
+    const tripsRes = parseHardcoreQuantity(tripsInput);
     if (tripsRes.value === null) {
       setStatusMessage({
         type: 'error',
-        text: tripsRes.error || 'Enter a valid non-negative whole number for Trips.',
+        text: tripsRes.error || 'Enter a valid non-negative numeric Quantity.',
       });
       return;
     }
@@ -550,7 +550,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
     );
     return {
       ...draft,
-      name: draft.name.trim() || 'HARDCORE',
+      name: draft.name.trim() || 'Supply',
       siteName: draft.siteName.trim(),
       columns: cleanedColumns,
       entries: (draft.entries || []).map((e) => ({
@@ -603,13 +603,13 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
                 id="hardcore-modal-title"
                 className="text-base sm:text-lg font-black text-white truncate max-w-full"
               >
-                {draft.name || 'HARDCORE'}
+                {draft.name || 'Supply'}
               </h2>
               <button
                 type="button"
                 onClick={handleOpenConfig}
                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 active:scale-95 border border-slate-600 text-amber-300 text-xs font-bold transition flex-shrink-0"
-                aria-label="Edit table name, site, and columns"
+                aria-label="Edit Supply table name, site, and columns"
               >
                 <Settings2 className="w-3.5 h-3.5" />
                 <span>Edit</span>
@@ -627,7 +627,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
               {draft.siteName ? `${draft.siteName} · ` : ''}
               {columns.length} columns · {draft.entries.length} row(s) ·{' '}
               {amountCol?.label || 'Amount'} = {rateCol?.label || 'Rate'} ×{' '}
-              {tripsCol?.label || 'Trips'}
+              {tripsCol?.label || 'Quantity'}
             </p>
           </div>
           <button
@@ -693,7 +693,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
           >
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400">
-                {editingEntryId ? 'Edit Row Entry' : 'Add HARDCORE Row'}
+                {editingEntryId ? 'Edit Row Entry' : 'Add Supply Row'}
               </h3>
               {editingEntryId && (
                 <button
@@ -740,18 +740,19 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
                   return (
                     <div key={col.id}>
                       <label className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-300 mb-1">
-                        <span className="truncate">{col.label} (whole no.)</span>
+                        <span className="truncate">{col.label}</span>
                         <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border flex-shrink-0 bg-orange-950/60 text-orange-300 border-orange-800/70">
-                          Trips
+                          Qty
                         </span>
                       </label>
                       <input
                         type="number"
-                        step="1"
+                        step="any"
                         min="0"
+                        inputMode="decimal"
                         value={tripsInput}
                         onChange={(e) => setTripsInput(e.target.value)}
-                        placeholder="4"
+                        placeholder="2.5"
                         aria-label={col.label}
                         className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                       />
@@ -885,7 +886,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
                         ? col.builtInRole === 'amount'
                           ? 'Auto Calc'
                           : col.builtInRole === 'trips'
-                            ? 'Whole No.'
+                            ? 'Decimal OK'
                             : 'Unit Rate'
                         : COLUMN_TYPE_LABELS[col.type];
                       return (
@@ -1104,7 +1105,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
               className="px-5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-md shadow-amber-500/10 transition"
             >
               <Save className="w-3.5 h-3.5" />
-              <span>Save Table</span>
+              <span>Save Supply</span>
             </button>
           </div>
         </div>
@@ -1127,7 +1128,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
                   id="hardcore-config-title"
                   className="text-sm font-black text-white truncate"
                 >
-                  Edit Table Configuration
+                  Edit Supply
                 </h3>
               </div>
               <button
@@ -1172,7 +1173,7 @@ export const HardcoreModal: React.FC<HardcoreModalProps> = ({
                         prev ? { ...prev, name: e.target.value } : prev
                       )
                     }
-                    placeholder="HARDCORE"
+                    placeholder="e.g. Supply, Hardcore, Gravel, Wood, Plywood"
                     className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
                   />
                   <p className="text-[10px] text-slate-500 mt-1">
