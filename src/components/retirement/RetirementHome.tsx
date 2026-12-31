@@ -21,10 +21,12 @@ import {
   ChevronDown,
   Sparkles,
   LogOut,
+  Wallet,
 } from 'lucide-react';
 import { Retirement, DailyRecord, SupplementaryEntry, UserProfile } from '../../types';
 import { storage } from '../../utils/storage';
 import { formatNaira } from '../../utils/currency';
+import { formatSignedNaira } from '../../utils/fundingCalculations';
 import { DailyRecordModal } from './DailyRecordModal';
 import { SupplementaryModal } from './SupplementaryModal';
 import { SummaryView } from './SummaryView';
@@ -33,6 +35,7 @@ import { ShareModal } from './ShareModal';
 import { ConnectRetirementModal } from './ConnectRetirementModal';
 import { ActivityHistoryModal } from './ActivityHistoryModal';
 import { CreateRetirementModal } from '../dashboard/CreateRetirementModal';
+import { LinkFundingRetirementsModal } from '../funding/LinkFundingRetirementsModal';
 
 interface RetirementHomeProps {
   retirement: Retirement;
@@ -69,6 +72,8 @@ export const RetirementHome: React.FC<RetirementHomeProps> = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showRemoveImportedConfirm, setShowRemoveImportedConfirm] = useState(false);
   const [showEditRetirementModal, setShowEditRetirementModal] = useState(false);
+  const [showLinkFundingModal, setShowLinkFundingModal] = useState(false);
+  const [fundingRefreshTick, setFundingRefreshTick] = useState(0);
   const [recordToDelete, setRecordToDelete] = useState<{ id: string; date: string } | null>(null);
 
   // Search & Filter state
@@ -82,12 +87,17 @@ export const RetirementHome: React.FC<RetirementHomeProps> = ({
     setRetirement(currentRet);
     setDailyRecords(storage.getDailyRecords(retirement.id));
     setSupplementary(storage.getSupplementaryEntries(retirement.id));
+    setFundingRefreshTick((t) => t + 1);
     onRetirementUpdated(currentRet);
   };
 
   const totals = useMemo(() => {
     return storage.calculateTotals(retirement.id);
   }, [dailyRecords, supplementary, retirement.id]);
+
+  const fundingSummary = useMemo(() => {
+    return storage.calculateFundingSummaryForRetirement(retirement.id);
+  }, [dailyRecords, supplementary, retirement.id, fundingRefreshTick]);
 
   const isOwner = retirement.ownerId === currentUser.id;
   const userAccess = retirement.access.find(
@@ -382,6 +392,87 @@ export const RetirementHome: React.FC<RetirementHomeProps> = ({
             className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition"
           >
             Summary
+          </button>
+        </div>
+      </div>
+
+      {/* Stage 1: Linked Site Funding & Balance Strip */}
+      <div className="p-3.5 rounded-2xl bg-slate-900/75 border border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 flex-shrink-0">
+            <Wallet className="w-4 h-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-white flex items-center gap-2 flex-wrap">
+              <span>Site Funding &amp; Balance</span>
+              {fundingSummary.linkedBreakdowns.length > 0 && (
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800/60">
+                  {fundingSummary.linkedBreakdowns.length} breakdown(s) &bull;{' '}
+                  {fundingSummary.linkedRetirements.length} retirement(s)
+                </span>
+              )}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              {fundingSummary.linkedBreakdowns.length > 0
+                ? 'Shared totals count each linked breakdown and retirement once.'
+                : 'No site funding breakdowns linked yet. Link one to track balance.'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {fundingSummary.linkedBreakdowns.length > 0 && (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <div className="px-3 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Funds Received</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {formatNaira(fundingSummary.cumulativeFundsReceived)}
+                </span>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">This Retirement</span>
+                <span className="font-mono font-bold text-white">
+                  {formatNaira(fundingSummary.cumulativeSelectedRetirementExpenditure)}
+                </span>
+              </div>
+              <div className="px-3 py-1.5 rounded-xl bg-slate-950/70 border border-slate-800">
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Combined Linked</span>
+                <span className="font-mono font-bold text-amber-300">
+                  {formatNaira(fundingSummary.cumulativeCombinedLinkedExpenditure)}
+                </span>
+              </div>
+              <div
+                className={`px-3 py-1.5 rounded-xl border ${
+                  fundingSummary.cumulativeDifferenceBalance < 0
+                    ? 'bg-red-950/35 border-red-800/70'
+                    : fundingSummary.cumulativeDifferenceBalance > 0
+                      ? 'bg-emerald-950/30 border-emerald-800/60'
+                      : 'bg-slate-950/70 border-slate-800'
+                }`}
+              >
+                <span className="text-[10px] text-slate-400 uppercase font-bold block">Difference</span>
+                <span
+                  className={`font-mono font-black ${
+                    fundingSummary.cumulativeDifferenceBalance < 0
+                      ? 'text-red-400'
+                      : fundingSummary.cumulativeDifferenceBalance > 0
+                        ? 'text-emerald-400'
+                        : 'text-white'
+                  }`}
+                >
+                  {formatSignedNaira(fundingSummary.cumulativeDifferenceBalance)}
+                </span>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setShowLinkFundingModal(true)}
+            className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-700/50 text-xs font-semibold flex items-center gap-1.5 transition"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            <span>{fundingSummary.linkedBreakdowns.length > 0 ? 'Manage Links' : 'Link Funding'}</span>
           </button>
         </div>
       </div>
@@ -803,6 +894,14 @@ export const RetirementHome: React.FC<RetirementHomeProps> = ({
           handleRetirementUpdated(updated);
           reloadData();
         }}
+      />
+
+      <LinkFundingRetirementsModal
+        isOpen={showLinkFundingModal}
+        onClose={() => setShowLinkFundingModal(false)}
+        currentUser={currentUser}
+        retirement={retirement}
+        onLinksChanged={() => setFundingRefreshTick((t) => t + 1)}
       />
     </div>
   );

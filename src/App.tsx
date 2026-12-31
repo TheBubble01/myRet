@@ -32,6 +32,7 @@ import { FAQModal } from './components/modals/FAQModal';
 import { AboutModal } from './components/modals/AboutModal';
 import { CustomisationModal } from './components/modals/CustomisationModal';
 import { AdminUserManagement } from './components/admin/AdminUserManagement';
+import { FundingWorkspaceView } from './components/funding/FundingWorkspaceView';
 import { useSystemTheme } from './hooks/useSystemTheme';
 
 type AppView = 'landing' | 'dashboard' | 'retirement_home' | 'trash' | 'admin_users';
@@ -722,10 +723,16 @@ export default function App() {
         onLogout={handleLogout}
         onGoHome={() => {
           setActiveRetirement(null);
+          setActiveUtility('retirement');
           setView('dashboard');
         }}
         onOpenAdmin={() => setView('admin_users')}
         onOpenCustomisation={() => setShowCustomisationModal(true)}
+        onOpenFunding={() => {
+          setActiveRetirement(null);
+          setActiveUtility('funds_received');
+          setView('dashboard');
+        }}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -781,6 +788,10 @@ export default function App() {
               onSelectUtility={setActiveUtility}
             />
 
+            {activeUtility === 'funds_received' || activeUtility === 'disbursements' ? (
+              <FundingWorkspaceView currentUser={currentUser} />
+            ) : (
+              <>
             {/* Dashboard Action Header */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
@@ -894,6 +905,8 @@ export default function App() {
                   />
                 ))}
               </div>
+            )}
+              </>
             )}
           </div>
         )}

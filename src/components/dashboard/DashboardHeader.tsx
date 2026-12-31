@@ -17,6 +17,7 @@ import {
   WifiOff,
   ChevronRight,
   Sliders,
+  Wallet,
 } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { isUserAdmin } from '../../utils/supabaseClient';
@@ -39,6 +40,7 @@ interface DashboardHeaderProps {
   onGoHome: () => void;
   onOpenAdmin?: () => void;
   onOpenCustomisation?: () => void;
+  onOpenFunding?: () => void;
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
@@ -56,6 +58,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onGoHome,
   onOpenAdmin,
   onOpenCustomisation,
+  onOpenFunding,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -252,6 +255,20 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                   </span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
                 </button>
+
+                {onOpenFunding && (
+                  <button
+                    type="button"
+                    onClick={() => handleMenuAction(onOpenFunding)}
+                    className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800 active:bg-slate-800/80 transition text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Wallet className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                      <span>Funding</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                  </button>
+                )}
 
                 <button
                   type="button"

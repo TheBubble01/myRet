@@ -10,6 +10,8 @@ import {
   SyncState,
   CompanyHeaderConfig,
   ReportMetadataConfig,
+  FundingBreakdown,
+  DisbursementTable,
 } from '../types';
 import { generateUUID } from './codeGenerator';
 import { calculateAmount } from './currency';
@@ -230,6 +232,29 @@ class SyncService {
     } else if (type === 'DELETE_SUPPLEMENTARY') {
       this.queue = this.queue.filter(
         (item) => !(item.type === 'UPSERT_SUPPLEMENTARY' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_FUNDING_BREAKDOWN') {
+      this.queue = this.queue.filter((item) => {
+        if (item.type === 'UPSERT_FUNDING_BREAKDOWN' && item.entityId === entityId) return false;
+        if (
+          (item.type === 'LINK_FUNDING_RETIREMENT' || item.type === 'UNLINK_FUNDING_RETIREMENT') &&
+          item.payload?.fundingId === entityId
+        ) {
+          return false;
+        }
+        return true;
+      });
+    } else if (type === 'LINK_FUNDING_RETIREMENT') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UNLINK_FUNDING_RETIREMENT' && item.entityId === entityId)
+      );
+    } else if (type === 'UNLINK_FUNDING_RETIREMENT') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'LINK_FUNDING_RETIREMENT' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_DISBURSEMENT') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UPSERT_DISBURSEMENT' && item.entityId === entityId)
       );
     }
 
@@ -490,6 +515,39 @@ class SyncService {
           continue;
         }
 
+        // If the optional Stage 1 funding migration has not yet been applied in Supabase,
+        // keep funding items pending locally without breaking retirement synchronization.
+        const isFundingOp =
+          item.type === 'UPSERT_FUNDING_BREAKDOWN' ||
+          item.type === 'DELETE_FUNDING_BREAKDOWN' ||
+          item.type === 'LINK_FUNDING_RETIREMENT' ||
+          item.type === 'UNLINK_FUNDING_RETIREMENT';
+        if (isFundingOp && isMissingTableErr) {
+          console.info(
+            '[SyncService] funding_breakdowns tables not yet deployed in Supabase; keeping funding records cached locally and pending cloud deployment.'
+          );
+          item.status = 'pending';
+          item.lastError =
+            'Funding migration (20261231000100_funds_received_breakdown.sql) not yet applied in Supabase.';
+          this.saveQueue();
+          continue;
+        }
+
+        // If the optional Stage 2 disbursement migration has not yet been applied in Supabase,
+        // keep disbursement items pending locally without breaking retirement or funding sync.
+        const isDisbursementOp =
+          item.type === 'UPSERT_DISBURSEMENT' || item.type === 'DELETE_DISBURSEMENT';
+        if (isDisbursementOp && isMissingTableErr) {
+          console.info(
+            '[SyncService] disbursements table not yet deployed in Supabase; keeping disbursement records cached locally and pending cloud deployment.'
+          );
+          item.status = 'pending';
+          item.lastError =
+            'Disbursement migration (20261231000200_admin_disbursements.sql) not yet applied in Supabase.';
+          this.saveQueue();
+          continue;
+        }
+
         console.error(`[SyncService] Failed operation ${item.type} for entity ${item.entityId}:`, err);
 
         // Check if database error is missing core tables
@@ -517,11 +575,20 @@ class SyncService {
     this.state.lastSyncedAt = now;
     this.setStorageItem(LAST_SYNC_KEY, now);
 
-    const nonGlobalPending = this.queue.filter((q) => q.type !== 'UPSERT_GLOBAL_SETTINGS');
-    if (this.queue.length === 0 || (nonGlobalPending.length === 0 && failedItems.length === 0)) {
+    const optionalDeferredTypes = new Set<SyncOperationType>([
+      'UPSERT_GLOBAL_SETTINGS',
+      'UPSERT_FUNDING_BREAKDOWN',
+      'DELETE_FUNDING_BREAKDOWN',
+      'LINK_FUNDING_RETIREMENT',
+      'UNLINK_FUNDING_RETIREMENT',
+      'UPSERT_DISBURSEMENT',
+      'DELETE_DISBURSEMENT',
+    ]);
+    const nonOptionalPending = this.queue.filter((q) => !optionalDeferredTypes.has(q.type));
+    if (this.queue.length === 0 || (nonOptionalPending.length === 0 && failedItems.length === 0)) {
       this.updateState({
         status: 'synced',
-        pendingCount: nonGlobalPending.length,
+        pendingCount: nonOptionalPending.length,
         lastSyncedAt: now,
         lastError: null,
       });
@@ -1037,6 +1104,127 @@ class SyncService {
         break;
       }
 
+      case 'UPSERT_FUNDING_BREAKDOWN': {
+        const fb: FundingBreakdown = item.payload;
+        if (!fb || fb.isDemo) return;
+        if (fb.ownerId && fb.ownerId !== currentUserId) {
+          console.warn('[SyncService] Skip funding upload: user is not owner of breakdown', fb.id);
+          return;
+        }
+
+        const { error } = await supabase.from('funding_breakdowns').upsert({
+          id: fb.id,
+          code: fb.code,
+          name: fb.name,
+          site_name: fb.siteName,
+          scope: fb.scope,
+          owner_id: currentUserId,
+          owner_name: fb.ownerName,
+          owner_designation: fb.ownerDesignation,
+          owner_email: fb.ownerEmail,
+          receipts: fb.receipts || [],
+          created_at: fb.createdAt || new Date().toISOString(),
+          updated_at: fb.updatedAt || new Date().toISOString(),
+        });
+        if (error) throw error;
+
+        // Mark local copy as synced
+        const local = storage.getFundingBreakdownById(fb.id);
+        if (local && local.updatedAt === fb.updatedAt) {
+          storage.saveFundingBreakdown(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_FUNDING_BREAKDOWN': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('funding_breakdowns')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
+      case 'LINK_FUNDING_RETIREMENT': {
+        const { fundingId, retirementId } = item.payload || {};
+        if (!fundingId || !retirementId) return;
+        const { error } = await supabase.from('funding_retirement_links').upsert(
+          {
+            funding_id: fundingId,
+            retirement_id: retirementId,
+            created_by: currentUserId,
+          },
+          { onConflict: 'funding_id,retirement_id' }
+        );
+        if (error) throw error;
+        break;
+      }
+
+      case 'UNLINK_FUNDING_RETIREMENT': {
+        const { fundingId, retirementId } = item.payload || {};
+        if (!fundingId || !retirementId) return;
+        const { error } = await supabase
+          .from('funding_retirement_links')
+          .delete()
+          .eq('funding_id', fundingId)
+          .eq('retirement_id', retirementId);
+        if (error) throw error;
+        break;
+      }
+
+      case 'UPSERT_DISBURSEMENT': {
+        const dsb: DisbursementTable = item.payload;
+        if (!dsb || dsb.isDemo) return;
+        if (dsb.ownerId && dsb.ownerId !== currentUserId) {
+          console.warn('[SyncService] Skip disbursement upload: user is not owner', dsb.id);
+          return;
+        }
+
+        const { error } = await supabase.from('disbursements').upsert({
+          id: dsb.id,
+          code: dsb.code,
+          site_name: dsb.siteName,
+          engineer_id: dsb.engineerId || null,
+          engineer_name: dsb.engineerName,
+          engineer_email: dsb.engineerEmail || '',
+          entries: dsb.entries || [],
+          owner_id: currentUserId,
+          owner_name: dsb.ownerName,
+          owner_designation: dsb.ownerDesignation,
+          owner_email: dsb.ownerEmail,
+          created_at: dsb.createdAt || new Date().toISOString(),
+          updated_at: dsb.updatedAt || new Date().toISOString(),
+        });
+        if (error) throw error;
+
+        const local = storage.getDisbursementById(dsb.id);
+        if (local && local.updatedAt === dsb.updatedAt) {
+          storage.saveDisbursement(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_DISBURSEMENT': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('disbursements')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
       default:
         console.warn('[SyncService] Unknown sync operation:', item.type);
     }
@@ -1445,6 +1633,142 @@ class SyncService {
         cloudSuppIdSet,
         deletedRetIdSet
       );
+
+      // 5. Pull Stage 1 funding breakdowns and links (if migration deployed)
+      try {
+        const { data: cloudBreakdowns, error: fbErr } = await supabase
+          .from('funding_breakdowns')
+          .select('*');
+
+        if (!fbErr && Array.isArray(cloudBreakdowns)) {
+          const { data: cloudLinks, error: linkErr } = await supabase
+            .from('funding_retirement_links')
+            .select('funding_id, retirement_id');
+
+          const linksByFunding = new Map<string, string[]>();
+          if (!linkErr && Array.isArray(cloudLinks)) {
+            for (const row of cloudLinks) {
+              const list = linksByFunding.get(row.funding_id) || [];
+              if (!list.includes(row.retirement_id)) list.push(row.retirement_id);
+              linksByFunding.set(row.funding_id, list);
+            }
+          }
+
+          const pendingFundingIds = new Set<string>();
+          for (const q of this.queue) {
+            if (q.type === 'UPSERT_FUNDING_BREAKDOWN' || q.type === 'DELETE_FUNDING_BREAKDOWN') {
+              pendingFundingIds.add(q.entityId);
+            } else if (
+              q.type === 'LINK_FUNDING_RETIREMENT' ||
+              q.type === 'UNLINK_FUNDING_RETIREMENT'
+            ) {
+              if (q.payload?.fundingId) pendingFundingIds.add(q.payload.fundingId);
+            }
+          }
+
+          const cloudFundingIds = new Set<string>();
+          for (const row of cloudBreakdowns) {
+            cloudFundingIds.add(row.id);
+            if (pendingFundingIds.has(row.id)) continue;
+
+            storage.saveFundingBreakdown(
+              {
+                id: row.id,
+                code: row.code,
+                name: row.name,
+                siteName: row.site_name || '',
+                scope: row.scope === 'admin' ? 'admin' : 'site',
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                receipts: Array.isArray(row.receipts) ? row.receipts : [],
+                linkedRetirementIds:
+                  row.scope === 'site' ? linksByFunding.get(row.id) || [] : [],
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          // Upload any brand-new local non-demo funding breakdowns not yet in cloud
+          const localBreakdowns = storage.getFundingBreakdowns({ ownerId: currentUserId });
+          for (const lb of localBreakdowns) {
+            if (lb.isDemo) continue;
+            if (pendingFundingIds.has(lb.id)) continue;
+            if (!cloudFundingIds.has(lb.id) && !lb.hasSyncedToCloud) {
+              this.enqueue('UPSERT_FUNDING_BREAKDOWN', lb.id, lb);
+              for (const rId of lb.linkedRetirementIds || []) {
+                this.enqueue('LINK_FUNDING_RETIREMENT', `${lb.id}_${rId}`, {
+                  fundingId: lb.id,
+                  retirementId: rId,
+                });
+              }
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 1 funding migration has not yet been applied
+      }
+
+      // --- Pull Stage 2 Admin Disbursements (isolated so missing table never blocks sync) ---
+      try {
+        const { data: cloudDisbursements, error: dsbErr } = await supabase
+          .from('disbursements')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (!dsbErr && Array.isArray(cloudDisbursements)) {
+          const pendingDsbIds = new Set<string>();
+          for (const q of this.queue) {
+            if (q.type === 'UPSERT_DISBURSEMENT' || q.type === 'DELETE_DISBURSEMENT') {
+              pendingDsbIds.add(q.entityId);
+            }
+          }
+
+          const cloudDsbIds = new Set<string>();
+          for (const row of cloudDisbursements) {
+            cloudDsbIds.add(row.id);
+            if (pendingDsbIds.has(row.id)) continue;
+
+            storage.saveDisbursement(
+              {
+                id: row.id,
+                code: row.code,
+                siteName: row.site_name || '',
+                engineerId: row.engineer_id || undefined,
+                engineerName: row.engineer_name || '',
+                engineerEmail: row.engineer_email || undefined,
+                entries: Array.isArray(row.entries) ? row.entries : [],
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          // Upload any brand-new local non-demo disbursements owned by current user
+          const localDisbursements = storage.getDisbursements({ ownerId: currentUserId });
+          for (const ld of localDisbursements) {
+            if (ld.isDemo) continue;
+            if (pendingDsbIds.has(ld.id)) continue;
+            if (!cloudDsbIds.has(ld.id) && !ld.hasSyncedToCloud) {
+              this.enqueue('UPSERT_DISBURSEMENT', ld.id, ld);
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 2 disbursement migration has not yet been applied
+      }
 
       if (typeof navigator !== 'undefined' && navigator.onLine) {
         this.processQueue();

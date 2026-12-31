@@ -96,7 +96,13 @@ export interface RetirementTotals {
   dailySummaries: { date: string; total: number }[];
 }
 
-export type ActiveUtility = 'retirement' | 'project_report' | 'other_utilities' | 'user_management';
+export type ActiveUtility =
+  | 'retirement'
+  | 'funds_received'
+  | 'disbursements'
+  | 'project_report'
+  | 'other_utilities'
+  | 'user_management';
 
 export type SyncOperationType =
   | 'UPSERT_RETIREMENT'
@@ -110,7 +116,13 @@ export type SyncOperationType =
   | 'DISCONNECT_RETIREMENTS'
   | 'CLAIM_RETIREMENT'
   | 'UPDATE_PROFILE'
-  | 'UPSERT_GLOBAL_SETTINGS';
+  | 'UPSERT_GLOBAL_SETTINGS'
+  | 'UPSERT_FUNDING_BREAKDOWN'
+  | 'DELETE_FUNDING_BREAKDOWN'
+  | 'LINK_FUNDING_RETIREMENT'
+  | 'UNLINK_FUNDING_RETIREMENT'
+  | 'UPSERT_DISBURSEMENT'
+  | 'DELETE_DISBURSEMENT';
 
 export interface CompanyHeaderConfig {
   companyName: string;
@@ -194,4 +206,87 @@ export type OfflineAccessEvaluation =
       status: 'none';
     };
 
+// --- Stage 1: Funds Received Breakdown ---
 
+export type FundingBreakdownScope = 'admin' | 'site';
+
+export interface FundingReceipt {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number; // Non-negative amount in Naira
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FundingBreakdown {
+  id: string; // Internal UUID
+  code: string; // Human-friendly identifier: e.g. FND-7K4M2P
+  name: string; // User-given breakdown name for clear identification when linking
+  siteName: string; // Site/project name (matches Retirement.project for site scope)
+  scope: FundingBreakdownScope; // 'admin' (company pool) or 'site' (site engineer)
+  ownerId: string;
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  receipts: FundingReceipt[];
+  linkedRetirementIds: string[]; // Deduplicated stable Retirement IDs (site scope only)
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}
+
+export interface FundingBalanceSummary {
+  scope: FundingBreakdownScope | 'mixed';
+  siteName: string;
+  hasDateRange: boolean;
+  startDate?: string;
+  endDate?: string;
+  // Period figures (within [startDate, endDate] when range given, else all linked records)
+  periodFundsReceived: number;
+  periodSelectedRetirementExpenditure: number;
+  periodCombinedLinkedExpenditure: number;
+  periodDifferenceBalance: number;
+  // Cumulative figures (up to endDate when endDate given, else all linked records)
+  cumulativeFundsReceived: number;
+  cumulativeSelectedRetirementExpenditure: number;
+  cumulativeCombinedLinkedExpenditure: number;
+  cumulativeDifferenceBalance: number;
+  // Deduplicated linked entities included in calculation
+  linkedBreakdowns: FundingBreakdown[];
+  linkedRetirements: Retirement[];
+  selectedRetirementId?: string;
+}
+
+// --- Stage 2: Admin Disbursement ---
+
+export interface DisbursementEntry {
+  id: string;
+  dateOfRetirement?: string; // Optional YYYY-MM-DD
+  dateOfTransfer: string; // Required YYYY-MM-DD
+  amount: number; // Non-negative amount in Naira
+  comment: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DisbursementTable {
+  id: string; // Internal UUID
+  code: string; // Human-friendly identifier: e.g. DSB-7K4M2P
+  siteName: string; // Target site/project name
+  engineerId?: string; // Optional stable auth/user ID of the site engineer
+  engineerName: string; // Display name of the site engineer
+  engineerEmail?: string; // Optional email for reliable matching when ID is unavailable
+  entries: DisbursementEntry[];
+  ownerId: string; // Admin user ID who owns/records this table
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}

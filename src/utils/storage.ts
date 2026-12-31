@@ -12,10 +12,21 @@ import {
   ReportMetadataFieldId,
   ReportMetadataFieldConfig,
   ReportMetadataConfig,
+  FundingBreakdown,
+  FundingBalanceSummary,
+  FundingReceipt,
+  DisbursementEntry,
+  DisbursementTable,
 } from '../types';
 import { DEMO_USER, createDemoRetirement, createConnectedDemoRetirement } from './demoData';
 import { generateUUID } from './codeGenerator';
 import { calculateAmount } from './currency';
+import {
+  calculateFundingBalanceSummary,
+  checkFundingRetirementLinkEligibility,
+  resolveLinkedFundingCluster,
+  roundMoney,
+} from './fundingCalculations';
 
 type SyncTrigger = (type: SyncOperationType, entityId: string, payload: any, retirementId?: string) => void;
 let globalSyncTrigger: SyncTrigger | null = null;
@@ -81,6 +92,8 @@ const STORAGE_KEYS = {
   SYNC_QUEUE: 'myret_sync_queue',
   COMPANY_HEADER_CONFIG: 'myret_company_header_config',
   REPORT_METADATA_CONFIG: 'myret_report_metadata_config',
+  FUNDING_BREAKDOWNS: 'myret_funding_breakdowns',
+  DISBURSEMENTS: 'myret_disbursements',
 };
 
 export const DEFAULT_COMPANY_HEADER_CONFIG: CompanyHeaderConfig = {
@@ -1525,6 +1538,375 @@ class StorageService {
     };
   }
 
+  // --- Stage 1: Funds Received Breakdown Persistence & Linking ---
+  private normalizeFundingBreakdown(raw: Partial<FundingBreakdown>): FundingBreakdown {
+    const now = new Date().toISOString();
+    const rawReceipts = Array.isArray(raw.receipts) ? raw.receipts : [];
+    const receipts: FundingReceipt[] = rawReceipts
+      .filter((r) => r && typeof r === 'object')
+      .map((r) => ({
+        id: String(r.id || generateUUID()),
+        date: normalizeDate(String(r.date || now.slice(0, 10))),
+        amount: roundMoney(Math.max(0, Number(r.amount) || 0)),
+        comment: String(r.comment || '').trim(),
+        createdAt: String(r.createdAt || now),
+        updatedAt: String(r.updatedAt || now),
+      }));
+
+    const scope: 'admin' | 'site' = raw.scope === 'admin' ? 'admin' : 'site';
+    const rawLinks = Array.isArray(raw.linkedRetirementIds) ? raw.linkedRetirementIds : [];
+    const linkedRetirementIds =
+      scope === 'site'
+        ? Array.from(new Set(rawLinks.map((id) => String(id).trim()).filter(Boolean)))
+        : [];
+
+    return {
+      id: String(raw.id || generateUUID()),
+      code: String(raw.code || ''),
+      name: String(raw.name || '').trim(),
+      siteName: String(raw.siteName || '').trim(),
+      scope,
+      ownerId: String(raw.ownerId || ''),
+      ownerName: String(raw.ownerName || ''),
+      ownerDesignation: String(raw.ownerDesignation || ''),
+      ownerEmail: String(raw.ownerEmail || ''),
+      receipts,
+      linkedRetirementIds,
+      createdAt: String(raw.createdAt || now),
+      updatedAt: String(raw.updatedAt || now),
+      isDemo: Boolean(raw.isDemo),
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getFundingBreakdowns(options?: {
+    ownerId?: string;
+    scope?: 'admin' | 'site';
+    includeAll?: boolean;
+  }): FundingBreakdown[] {
+    const raw = this.getItem<FundingBreakdown[]>(STORAGE_KEYS.FUNDING_BREAKDOWNS, []);
+    const list = (Array.isArray(raw) ? raw : []).map((b) => this.normalizeFundingBreakdown(b));
+
+    let filtered = list;
+    if (!options?.includeAll) {
+      if (options?.ownerId) {
+        filtered = filtered.filter((b) => b.ownerId === options.ownerId);
+      }
+      if (options?.scope) {
+        filtered = filtered.filter((b) => b.scope === options.scope);
+      }
+    }
+
+    return filtered.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getFundingBreakdownById(id: string): FundingBreakdown | undefined {
+    return this.getFundingBreakdowns({ includeAll: true }).find((b) => b.id === id);
+  }
+
+  saveFundingBreakdown(breakdown: FundingBreakdown, skipSync = false): FundingBreakdown {
+    const all = this.getFundingBreakdowns({ includeAll: true });
+    const existingIndex = all.findIndex((b) => b.id === breakdown.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeFundingBreakdown({
+      ...breakdown,
+      updatedAt: skipSync ? breakdown.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : breakdown.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.FUNDING_BREAKDOWNS, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_FUNDING_BREAKDOWN', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  deleteFundingBreakdown(id: string, skipSync = false): void {
+    const all = this.getFundingBreakdowns({ includeAll: true });
+    const existing = all.find((b) => b.id === id);
+    if (!existing) return;
+
+    const remaining = all.filter((b) => b.id !== id);
+    this.setItem(STORAGE_KEYS.FUNDING_BREAKDOWNS, remaining);
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_FUNDING_BREAKDOWN', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
+  linkFundingToRetirement(
+    fundingId: string,
+    retirementId: string,
+    skipSync = false
+  ): FundingBreakdown {
+    const breakdown = this.getFundingBreakdownById(fundingId);
+    if (!breakdown) {
+      throw new Error('Funding breakdown not found.');
+    }
+    const retirement = this.getRetirementById(retirementId);
+    if (!retirement) {
+      throw new Error('Retirement not found.');
+    }
+
+    const eligibility = checkFundingRetirementLinkEligibility(breakdown, retirement);
+    if (!eligibility.eligible) {
+      throw new Error(eligibility.reason || 'This record cannot be linked.');
+    }
+
+    const now = new Date().toISOString();
+    const updatedLinks = Array.from(new Set([...(breakdown.linkedRetirementIds || []), retirementId]));
+    const updated: FundingBreakdown = {
+      ...breakdown,
+      linkedRetirementIds: updatedLinks,
+      updatedAt: skipSync ? breakdown.updatedAt : now,
+      syncStatus: skipSync ? breakdown.syncStatus : 'pending',
+    };
+
+    const all = this.getFundingBreakdowns({ includeAll: true });
+    const idx = all.findIndex((b) => b.id === fundingId);
+    if (idx >= 0) {
+      all[idx] = updated;
+      this.setItem(STORAGE_KEYS.FUNDING_BREAKDOWNS, all);
+    }
+
+    if (!skipSync && !updated.isDemo && !retirement.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('LINK_FUNDING_RETIREMENT', `${fundingId}_${retirementId}`, {
+        fundingId,
+        retirementId,
+      });
+    }
+
+    return updated;
+  }
+
+  unlinkFundingFromRetirement(
+    fundingId: string,
+    retirementId: string,
+    skipSync = false
+  ): FundingBreakdown | undefined {
+    const breakdown = this.getFundingBreakdownById(fundingId);
+    if (!breakdown) return undefined;
+
+    const now = new Date().toISOString();
+    const updatedLinks = (breakdown.linkedRetirementIds || []).filter((id) => id !== retirementId);
+    const updated: FundingBreakdown = {
+      ...breakdown,
+      linkedRetirementIds: updatedLinks,
+      updatedAt: skipSync ? breakdown.updatedAt : now,
+      syncStatus: skipSync ? breakdown.syncStatus : 'pending',
+    };
+
+    const all = this.getFundingBreakdowns({ includeAll: true });
+    const idx = all.findIndex((b) => b.id === fundingId);
+    if (idx >= 0) {
+      all[idx] = updated;
+      this.setItem(STORAGE_KEYS.FUNDING_BREAKDOWNS, all);
+    }
+
+    if (!skipSync && !updated.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UNLINK_FUNDING_RETIREMENT', `${fundingId}_${retirementId}`, {
+        fundingId,
+        retirementId,
+      });
+    }
+
+    return updated;
+  }
+
+  getLinkedBreakdownsForRetirement(retirementId: string): FundingBreakdown[] {
+    return this.getFundingBreakdowns({ includeAll: true }).filter(
+      (b) => b.scope === 'site' && (b.linkedRetirementIds || []).includes(retirementId)
+    );
+  }
+
+  getLinkedRetirementsForFunding(fundingId: string): Retirement[] {
+    const breakdown = this.getFundingBreakdownById(fundingId);
+    if (!breakdown || breakdown.scope !== 'site') return [];
+    const ids = new Set(breakdown.linkedRetirementIds || []);
+    return this.getRetirements(false).filter((r) => ids.has(r.id));
+  }
+
+  calculateFundingSummaryForBreakdown(
+    fundingId: string,
+    startDate?: string,
+    endDate?: string
+  ): FundingBalanceSummary {
+    const breakdown = this.getFundingBreakdownById(fundingId);
+    if (!breakdown) {
+      return calculateFundingBalanceSummary({
+        linkedBreakdowns: [],
+        linkedRetirements: [],
+        getRetirementTotals: (id, s, e) => this.calculateTotals(id, s, e),
+        startDate,
+        endDate,
+      });
+    }
+
+    if (breakdown.scope === 'admin') {
+      return calculateFundingBalanceSummary({
+        linkedBreakdowns: [breakdown],
+        linkedRetirements: [],
+        getRetirementTotals: (id, s, e) => this.calculateTotals(id, s, e),
+        startDate,
+        endDate,
+      });
+    }
+
+    const { linkedBreakdowns, linkedRetirements } = resolveLinkedFundingCluster({
+      allBreakdowns: this.getFundingBreakdowns({ includeAll: true }),
+      allRetirements: this.getRetirements(false),
+      seedFundingId: fundingId,
+    });
+
+    return calculateFundingBalanceSummary({
+      linkedBreakdowns,
+      linkedRetirements,
+      getRetirementTotals: (id, s, e) => this.calculateTotals(id, s, e),
+      startDate,
+      endDate,
+    });
+  }
+
+  calculateFundingSummaryForRetirement(
+    retirementId: string,
+    startDate?: string,
+    endDate?: string
+  ): FundingBalanceSummary {
+    const { linkedBreakdowns, linkedRetirements } = resolveLinkedFundingCluster({
+      allBreakdowns: this.getFundingBreakdowns({ includeAll: true }),
+      allRetirements: this.getRetirements(false),
+      seedRetirementId: retirementId,
+    });
+
+    return calculateFundingBalanceSummary({
+      linkedBreakdowns,
+      linkedRetirements,
+      getRetirementTotals: (id, s, e) => this.calculateTotals(id, s, e),
+      selectedRetirementId: retirementId,
+      startDate,
+      endDate,
+    });
+  }
+
+  // --- Stage 2: Admin Disbursements ---
+  private normalizeDisbursementTable(raw: Partial<DisbursementTable>): DisbursementTable {
+    const now = new Date().toISOString();
+    const entries: DisbursementEntry[] = Array.isArray(raw.entries)
+      ? raw.entries
+          .filter((e): e is DisbursementEntry => Boolean(e))
+          .map((e) => ({
+            id: String(e.id || generateUUID()),
+            dateOfRetirement: e.dateOfRetirement ? normalizeDate(e.dateOfRetirement) : undefined,
+            dateOfTransfer: normalizeDate(e.dateOfTransfer || now.slice(0, 10)),
+            amount: roundMoney(Math.max(0, Number(e.amount) || 0)),
+            comment: String(e.comment || '').trim(),
+            createdAt: String(e.createdAt || now),
+            updatedAt: String(e.updatedAt || now),
+          }))
+      : [];
+
+    return {
+      id: String(raw.id || generateUUID()),
+      code: String(raw.code || ''),
+      siteName: String(raw.siteName || '').trim(),
+      engineerId: raw.engineerId ? String(raw.engineerId).trim() : undefined,
+      engineerName: String(raw.engineerName || '').trim(),
+      engineerEmail: raw.engineerEmail ? String(raw.engineerEmail).trim() : undefined,
+      entries,
+      ownerId: String(raw.ownerId || ''),
+      ownerName: String(raw.ownerName || ''),
+      ownerDesignation: String(raw.ownerDesignation || ''),
+      ownerEmail: String(raw.ownerEmail || ''),
+      createdAt: String(raw.createdAt || now),
+      updatedAt: String(raw.updatedAt || now),
+      isDemo: Boolean(raw.isDemo),
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getDisbursements(options?: { ownerId?: string }): DisbursementTable[] {
+    const raw = this.getItem<DisbursementTable[]>(STORAGE_KEYS.DISBURSEMENTS, []);
+    let list = (Array.isArray(raw) ? raw : []).map((d) => this.normalizeDisbursementTable(d));
+    if (options?.ownerId) {
+      list = list.filter((d) => d.ownerId === options.ownerId);
+    }
+    return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getDisbursementById(id: string): DisbursementTable | undefined {
+    return this.getDisbursements().find((d) => d.id === id);
+  }
+
+  saveDisbursement(table: DisbursementTable, skipSync = false): DisbursementTable {
+    const all = this.getDisbursements();
+    const existingIndex = all.findIndex((d) => d.id === table.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeDisbursementTable({
+      ...table,
+      updatedAt: skipSync ? table.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : table.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.DISBURSEMENTS, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_DISBURSEMENT', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  deleteDisbursement(id: string, skipSync = false): void {
+    const all = this.getDisbursements();
+    const existing = all.find((d) => d.id === id);
+    if (!existing) return;
+
+    this.setItem(
+      STORAGE_KEYS.DISBURSEMENTS,
+      all.filter((d) => d.id !== id)
+    );
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_DISBURSEMENT', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
   // --- Activity History ---
   getActivityLogs(retirementId: string): ActivityLog[] {
     const logs = this.getItem<ActivityLog[]>(STORAGE_KEYS.ACTIVITY_LOGS, []);
@@ -1620,6 +2002,18 @@ class StorageService {
     this.setItem(
       STORAGE_KEYS.ACTIVITY_LOGS,
       allLogs.filter((l) => !demoIds.includes(l.retirementId))
+    );
+
+    const allFunding = this.getItem<FundingBreakdown[]>(STORAGE_KEYS.FUNDING_BREAKDOWNS, []);
+    this.setItem(
+      STORAGE_KEYS.FUNDING_BREAKDOWNS,
+      allFunding.filter((b) => !b.isDemo)
+    );
+
+    const allDisbursements = this.getItem<DisbursementTable[]>(STORAGE_KEYS.DISBURSEMENTS, []);
+    this.setItem(
+      STORAGE_KEYS.DISBURSEMENTS,
+      allDisbursements.filter((d) => !d.isDemo)
     );
   }
 
