@@ -33,6 +33,7 @@ import { AboutModal } from './components/modals/AboutModal';
 import { CustomisationModal } from './components/modals/CustomisationModal';
 import { AdminUserManagement } from './components/admin/AdminUserManagement';
 import { FundingWorkspaceView } from './components/funding/FundingWorkspaceView';
+import { ArtisansView } from './components/artisan/ArtisansView';
 import { useSystemTheme } from './hooks/useSystemTheme';
 
 type AppView = 'landing' | 'dashboard' | 'retirement_home' | 'trash' | 'admin_users';
@@ -733,6 +734,11 @@ export default function App() {
           setActiveUtility('funds_received');
           setView('dashboard');
         }}
+        onOpenArtisans={() => {
+          setActiveRetirement(null);
+          setActiveUtility('artisans');
+          setView('dashboard');
+        }}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -790,6 +796,8 @@ export default function App() {
 
             {activeUtility === 'funds_received' || activeUtility === 'disbursements' ? (
               <FundingWorkspaceView currentUser={currentUser} />
+            ) : activeUtility === 'artisans' ? (
+              <ArtisansView currentUser={currentUser} />
             ) : (
               <>
             {/* Dashboard Action Header */}

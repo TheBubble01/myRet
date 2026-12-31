@@ -17,6 +17,11 @@ import {
   FundingReceipt,
   DisbursementEntry,
   DisbursementTable,
+  ArtisanColumn,
+  ArtisanColumnType,
+  ArtisanRow,
+  ArtisanTable,
+  ArtisanTableTotals,
 } from '../types';
 import { DEMO_USER, createDemoRetirement, createConnectedDemoRetirement } from './demoData';
 import { generateUUID } from './codeGenerator';
@@ -27,6 +32,10 @@ import {
   resolveLinkedFundingCluster,
   roundMoney,
 } from './fundingCalculations';
+import {
+  calculateArtisanTableTotals,
+  createDefaultArtisanColumns,
+} from './artisanCalculations';
 
 type SyncTrigger = (type: SyncOperationType, entityId: string, payload: any, retirementId?: string) => void;
 let globalSyncTrigger: SyncTrigger | null = null;
@@ -94,6 +103,7 @@ const STORAGE_KEYS = {
   REPORT_METADATA_CONFIG: 'myret_report_metadata_config',
   FUNDING_BREAKDOWNS: 'myret_funding_breakdowns',
   DISBURSEMENTS: 'myret_disbursements',
+  ARTISAN_TABLES: 'myret_artisan_tables',
 };
 
 export const DEFAULT_COMPANY_HEADER_CONFIG: CompanyHeaderConfig = {
@@ -1907,6 +1917,134 @@ class StorageService {
     }
   }
 
+  // --- Stage 3: Independent Artisan Tables ---
+  private normalizeArtisanTable(raw: Partial<ArtisanTable>): ArtisanTable {
+    const now = new Date().toISOString();
+    const validTypes = new Set<ArtisanColumnType>(['text', 'date', 'number', 'amount']);
+
+    const columns: ArtisanColumn[] =
+      Array.isArray(raw.columns) && raw.columns.length > 0
+        ? raw.columns
+            .filter((c): c is ArtisanColumn => Boolean(c))
+            .map((c) => ({
+              id: String(c.id || generateUUID()),
+              label: String(c.label || 'Column').trim() || 'Column',
+              type: validTypes.has(c.type) ? c.type : 'text',
+            }))
+        : createDefaultArtisanColumns();
+
+    const rows: ArtisanRow[] = Array.isArray(raw.rows)
+      ? raw.rows
+          .filter((r): r is ArtisanRow => Boolean(r))
+          .map((r) => {
+            const values: Record<string, string | number> = {};
+            if (r.values && typeof r.values === 'object') {
+              for (const [k, v] of Object.entries(r.values)) {
+                if (typeof v === 'number' && Number.isFinite(v)) {
+                  values[k] = v;
+                } else if (v !== null && v !== undefined) {
+                  values[k] = String(v);
+                }
+              }
+            }
+            return {
+              id: String(r.id || generateUUID()),
+              values,
+              createdAt: String(r.createdAt || now),
+              updatedAt: String(r.updatedAt || now),
+            };
+          })
+      : [];
+
+    return {
+      id: String(raw.id || generateUUID()),
+      code: String(raw.code || ''),
+      name: String(raw.name || 'Artisan').trim() || 'Artisan',
+      siteName: String(raw.siteName || '').trim(),
+      columns,
+      rows,
+      ownerId: String(raw.ownerId || ''),
+      ownerName: String(raw.ownerName || ''),
+      ownerDesignation: String(raw.ownerDesignation || ''),
+      ownerEmail: String(raw.ownerEmail || ''),
+      createdAt: String(raw.createdAt || now),
+      updatedAt: String(raw.updatedAt || now),
+      isDemo: Boolean(raw.isDemo),
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getArtisanTables(options?: { ownerId?: string }): ArtisanTable[] {
+    const raw = this.getItem<ArtisanTable[]>(STORAGE_KEYS.ARTISAN_TABLES, []);
+    let list = (Array.isArray(raw) ? raw : []).map((t) => this.normalizeArtisanTable(t));
+    if (options?.ownerId) {
+      list = list.filter((t) => t.ownerId === options.ownerId);
+    }
+    return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getArtisanTableById(id: string): ArtisanTable | undefined {
+    return this.getArtisanTables().find((t) => t.id === id);
+  }
+
+  saveArtisanTable(table: ArtisanTable, skipSync = false): ArtisanTable {
+    const all = this.getArtisanTables();
+    const existingIndex = all.findIndex((t) => t.id === table.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeArtisanTable({
+      ...table,
+      updatedAt: skipSync ? table.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : table.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.ARTISAN_TABLES, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_ARTISAN_TABLE', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  deleteArtisanTable(id: string, skipSync = false): void {
+    const all = this.getArtisanTables();
+    const existing = all.find((t) => t.id === id);
+    if (!existing) return;
+
+    this.setItem(
+      STORAGE_KEYS.ARTISAN_TABLES,
+      all.filter((t) => t.id !== id)
+    );
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_ARTISAN_TABLE', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
+  /** Reusable total accessor prepared for future Overall Summary linking. */
+  getArtisanTableSummary(id: string): ArtisanTableTotals | undefined {
+    const table = this.getArtisanTableById(id);
+    if (!table) return undefined;
+    return calculateArtisanTableTotals(table);
+  }
+
   // --- Activity History ---
   getActivityLogs(retirementId: string): ActivityLog[] {
     const logs = this.getItem<ActivityLog[]>(STORAGE_KEYS.ACTIVITY_LOGS, []);
@@ -2014,6 +2152,12 @@ class StorageService {
     this.setItem(
       STORAGE_KEYS.DISBURSEMENTS,
       allDisbursements.filter((d) => !d.isDemo)
+    );
+
+    const allArtisans = this.getItem<ArtisanTable[]>(STORAGE_KEYS.ARTISAN_TABLES, []);
+    this.setItem(
+      STORAGE_KEYS.ARTISAN_TABLES,
+      allArtisans.filter((t) => !t.isDemo)
     );
   }
 

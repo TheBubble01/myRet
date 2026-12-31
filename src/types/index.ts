@@ -100,6 +100,7 @@ export type ActiveUtility =
   | 'retirement'
   | 'funds_received'
   | 'disbursements'
+  | 'artisans'
   | 'project_report'
   | 'other_utilities'
   | 'user_management';
@@ -122,7 +123,9 @@ export type SyncOperationType =
   | 'LINK_FUNDING_RETIREMENT'
   | 'UNLINK_FUNDING_RETIREMENT'
   | 'UPSERT_DISBURSEMENT'
-  | 'DELETE_DISBURSEMENT';
+  | 'DELETE_DISBURSEMENT'
+  | 'UPSERT_ARTISAN_TABLE'
+  | 'DELETE_ARTISAN_TABLE';
 
 export interface CompanyHeaderConfig {
   companyName: string;
@@ -289,4 +292,54 @@ export interface DisbursementTable {
   isDemo?: boolean;
   hasSyncedToCloud?: boolean;
   syncStatus: 'synced' | 'pending';
+}
+
+// --- Stage 3: Independent Artisan Tables ---
+
+export type ArtisanColumnType = 'text' | 'date' | 'number' | 'amount';
+
+export interface ArtisanColumn {
+  id: string; // Stable column identifier (preserved across renames & type edits)
+  label: string; // User-defined column header title
+  type: ArtisanColumnType; // Only 'amount' columns contribute to financial totals
+}
+
+export interface ArtisanRow {
+  id: string; // Stable row identifier
+  values: Record<string, string | number>; // Keyed by ArtisanColumn.id
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ArtisanTable {
+  id: string; // Stable table identifier (preserved when renaming)
+  code: string; // Human-friendly identifier: e.g. ART-7K4M2P
+  name: string; // Default 'Artisan', user-renamable (e.g. 'Carpenter', 'Ironworker')
+  siteName: string; // Optional site/project association
+  columns: ArtisanColumn[]; // Ordered configurable columns (S/N is always auto-generated)
+  rows: ArtisanRow[];
+  ownerId: string;
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}
+
+export interface ArtisanTableTotals {
+  tableId: string;
+  tableCode: string;
+  tableName: string;
+  siteName: string;
+  amountColumnTotals: Array<{
+    columnId: string;
+    label: string;
+    total: number;
+    incompatibleCount: number;
+  }>;
+  overallTotal: number;
+  rowCount: number;
 }

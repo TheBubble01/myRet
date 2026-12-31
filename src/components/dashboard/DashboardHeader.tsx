@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Sliders,
   Wallet,
+  Hammer,
 } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { isUserAdmin } from '../../utils/supabaseClient';
@@ -41,6 +42,7 @@ interface DashboardHeaderProps {
   onOpenAdmin?: () => void;
   onOpenCustomisation?: () => void;
   onOpenFunding?: () => void;
+  onOpenArtisans?: () => void;
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
@@ -59,6 +61,7 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onOpenAdmin,
   onOpenCustomisation,
   onOpenFunding,
+  onOpenArtisans,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -265,6 +268,20 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                     <span className="flex items-center gap-2.5">
                       <Wallet className="w-4 h-4 text-emerald-400 flex-shrink-0" />
                       <span>Funding</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                  </button>
+                )}
+
+                {onOpenArtisans && (
+                  <button
+                    type="button"
+                    onClick={() => handleMenuAction(onOpenArtisans)}
+                    className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800 active:bg-slate-800/80 transition text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Hammer className="w-4 h-4 text-indigo-400 flex-shrink-0" />
+                      <span>Artisans</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
                   </button>

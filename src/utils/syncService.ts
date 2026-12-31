@@ -12,6 +12,7 @@ import {
   ReportMetadataConfig,
   FundingBreakdown,
   DisbursementTable,
+  ArtisanTable,
 } from '../types';
 import { generateUUID } from './codeGenerator';
 import { calculateAmount } from './currency';
@@ -255,6 +256,10 @@ class SyncService {
     } else if (type === 'DELETE_DISBURSEMENT') {
       this.queue = this.queue.filter(
         (item) => !(item.type === 'UPSERT_DISBURSEMENT' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_ARTISAN_TABLE') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UPSERT_ARTISAN_TABLE' && item.entityId === entityId)
       );
     }
 
@@ -548,6 +553,21 @@ class SyncService {
           continue;
         }
 
+        // If the optional Stage 3 artisan migration has not yet been applied in Supabase,
+        // keep artisan items pending locally without breaking retirement, funding, or disbursement sync.
+        const isArtisanOp =
+          item.type === 'UPSERT_ARTISAN_TABLE' || item.type === 'DELETE_ARTISAN_TABLE';
+        if (isArtisanOp && isMissingTableErr) {
+          console.info(
+            '[SyncService] artisan_tables table not yet deployed in Supabase; keeping artisan tables cached locally and pending cloud deployment.'
+          );
+          item.status = 'pending';
+          item.lastError =
+            'Artisan migration (20261231000300_artisan_tables.sql) not yet applied in Supabase.';
+          this.saveQueue();
+          continue;
+        }
+
         console.error(`[SyncService] Failed operation ${item.type} for entity ${item.entityId}:`, err);
 
         // Check if database error is missing core tables
@@ -583,6 +603,8 @@ class SyncService {
       'UNLINK_FUNDING_RETIREMENT',
       'UPSERT_DISBURSEMENT',
       'DELETE_DISBURSEMENT',
+      'UPSERT_ARTISAN_TABLE',
+      'DELETE_ARTISAN_TABLE',
     ]);
     const nonOptionalPending = this.queue.filter((q) => !optionalDeferredTypes.has(q.type));
     if (this.queue.length === 0 || (nonOptionalPending.length === 0 && failedItems.length === 0)) {
@@ -1225,6 +1247,52 @@ class SyncService {
         break;
       }
 
+      case 'UPSERT_ARTISAN_TABLE': {
+        const table: ArtisanTable = item.payload;
+        if (!table || table.isDemo) return;
+        if (table.ownerId && table.ownerId !== currentUserId) {
+          console.warn('[SyncService] Skip artisan table upload: user is not owner', table.id);
+          return;
+        }
+
+        const { error } = await supabase.from('artisan_tables').upsert({
+          id: table.id,
+          code: table.code,
+          name: table.name,
+          site_name: table.siteName,
+          columns: table.columns || [],
+          rows: table.rows || [],
+          owner_id: currentUserId,
+          owner_name: table.ownerName,
+          owner_designation: table.ownerDesignation,
+          owner_email: table.ownerEmail,
+          created_at: table.createdAt || new Date().toISOString(),
+          updated_at: table.updatedAt || new Date().toISOString(),
+        });
+        if (error) throw error;
+
+        const local = storage.getArtisanTableById(table.id);
+        if (local && local.updatedAt === table.updatedAt) {
+          storage.saveArtisanTable(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_ARTISAN_TABLE': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('artisan_tables')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
       default:
         console.warn('[SyncService] Unknown sync operation:', item.type);
     }
@@ -1768,6 +1836,61 @@ class SyncService {
         }
       } catch {
         // Gracefully ignore if Stage 2 disbursement migration has not yet been applied
+      }
+
+      // --- Pull Stage 3 Artisan Tables (isolated so missing table never blocks sync) ---
+      try {
+        const { data: cloudArtisans, error: artErr } = await supabase
+          .from('artisan_tables')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (!artErr && Array.isArray(cloudArtisans)) {
+          const pendingArtIds = new Set<string>();
+          for (const q of this.queue) {
+            if (q.type === 'UPSERT_ARTISAN_TABLE' || q.type === 'DELETE_ARTISAN_TABLE') {
+              pendingArtIds.add(q.entityId);
+            }
+          }
+
+          const cloudArtIds = new Set<string>();
+          for (const row of cloudArtisans) {
+            cloudArtIds.add(row.id);
+            if (pendingArtIds.has(row.id)) continue;
+
+            storage.saveArtisanTable(
+              {
+                id: row.id,
+                code: row.code,
+                name: row.name || 'Artisan',
+                siteName: row.site_name || '',
+                columns: Array.isArray(row.columns) ? row.columns : [],
+                rows: Array.isArray(row.rows) ? row.rows : [],
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          // Upload any brand-new local non-demo artisan tables owned by current user
+          const localArtisans = storage.getArtisanTables({ ownerId: currentUserId });
+          for (const la of localArtisans) {
+            if (la.isDemo) continue;
+            if (pendingArtIds.has(la.id)) continue;
+            if (!cloudArtIds.has(la.id) && !la.hasSyncedToCloud) {
+              this.enqueue('UPSERT_ARTISAN_TABLE', la.id, la);
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 3 artisan migration has not yet been applied
       }
 
       if (typeof navigator !== 'undefined' && navigator.onLine) {
