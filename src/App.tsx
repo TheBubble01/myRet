@@ -34,6 +34,8 @@ import { CustomisationModal } from './components/modals/CustomisationModal';
 import { AdminUserManagement } from './components/admin/AdminUserManagement';
 import { FundingWorkspaceView } from './components/funding/FundingWorkspaceView';
 import { ArtisansView } from './components/artisan/ArtisansView';
+import { CentralExpenditureView } from './components/centralExpenditure/CentralExpenditureView';
+import { HardcoreView } from './components/hardcore/HardcoreView';
 import { useSystemTheme } from './hooks/useSystemTheme';
 
 type AppView = 'landing' | 'dashboard' | 'retirement_home' | 'trash' | 'admin_users';
@@ -739,6 +741,16 @@ export default function App() {
           setActiveUtility('artisans');
           setView('dashboard');
         }}
+        onOpenCentralExpenditure={() => {
+          setActiveRetirement(null);
+          setActiveUtility('central_expenditure');
+          setView('dashboard');
+        }}
+        onOpenHardcore={() => {
+          setActiveRetirement(null);
+          setActiveUtility('hardcore');
+          setView('dashboard');
+        }}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -798,6 +810,10 @@ export default function App() {
               <FundingWorkspaceView currentUser={currentUser} />
             ) : activeUtility === 'artisans' ? (
               <ArtisansView currentUser={currentUser} />
+            ) : activeUtility === 'central_expenditure' ? (
+              <CentralExpenditureView currentUser={currentUser} />
+            ) : activeUtility === 'hardcore' ? (
+              <HardcoreView currentUser={currentUser} />
             ) : (
               <>
             {/* Dashboard Action Header */}

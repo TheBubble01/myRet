@@ -101,6 +101,8 @@ export type ActiveUtility =
   | 'funds_received'
   | 'disbursements'
   | 'artisans'
+  | 'central_expenditure'
+  | 'hardcore'
   | 'project_report'
   | 'other_utilities'
   | 'user_management';
@@ -125,7 +127,11 @@ export type SyncOperationType =
   | 'UPSERT_DISBURSEMENT'
   | 'DELETE_DISBURSEMENT'
   | 'UPSERT_ARTISAN_TABLE'
-  | 'DELETE_ARTISAN_TABLE';
+  | 'DELETE_ARTISAN_TABLE'
+  | 'UPSERT_CENTRAL_EXPENDITURE'
+  | 'DELETE_CENTRAL_EXPENDITURE'
+  | 'UPSERT_HARDCORE_TABLE'
+  | 'DELETE_HARDCORE_TABLE';
 
 export interface CompanyHeaderConfig {
   companyName: string;
@@ -343,3 +349,115 @@ export interface ArtisanTableTotals {
   overallTotal: number;
   rowCount: number;
 }
+
+// --- Stage 4: Central Expenditure ---
+
+export interface CentralExpenditureEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  description: string;
+  amount: number; // Non-negative amount in Naira
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CentralExpenditureTable {
+  id: string; // Stable table identifier
+  code: string; // Human-friendly identifier: e.g. CEN-7K4M2P
+  name: string; // Default 'Central Expenditure'
+  siteName: string; // Optional site/project association
+  entries: CentralExpenditureEntry[];
+  ownerId: string;
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}
+
+export interface CentralExpenditureSummary {
+  tableId: string;
+  tableCode: string;
+  tableName: string;
+  siteName: string;
+  entryCount: number;
+  total: number;
+}
+
+// --- Stage 4: HARDCORE ---
+
+export type HardcoreBuiltInColumnRole = 'rate' | 'trips' | 'amount';
+
+export interface HardcoreColumn {
+  id: string; // Stable column ID ('hardcore_rate' | 'hardcore_trips' | 'hardcore_amount' for built-in, UUID for custom)
+  label: string; // User-defined column header title
+  type: ArtisanColumnType; // Built-in Rate/Amount are 'amount', Trips is 'number'; custom columns allow text/date/number/amount
+  builtInRole?: HardcoreBuiltInColumnRole; // Locks calculation role & prevents deletion/incompatible type change
+}
+
+export interface HardcoreEntry {
+  id: string;
+  rate: number; // Non-negative monetary value in Naira
+  trips: number; // Non-negative whole number
+  amount: number; // Calculated: Rate × Trips
+  customValues?: Record<string, string | number>; // Optional custom column values keyed by HardcoreColumn.id
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HardcoreTable {
+  id: string; // Stable table identifier
+  code: string; // Human-friendly identifier: e.g. HDC-7K4M2P
+  name: string; // Default 'HARDCORE'
+  siteName: string; // Optional site/project association
+  columns?: HardcoreColumn[]; // Optional configurable column layout (defaults to Rate, Trips, Amount)
+  entries: HardcoreEntry[];
+  ownerId: string;
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}
+
+export interface HardcoreAmountColumnTotal {
+  columnId: string;
+  label: string;
+  total: number;
+  incompatibleCount: number;
+  isBuiltInAmount: boolean;
+}
+
+export interface HardcoreTableTotals {
+  tableId: string;
+  tableCode: string;
+  tableName: string;
+  siteName: string;
+  entryCount: number;
+  totalTrips: number;
+  baseAmountTotal: number;
+  customAmountTotals: HardcoreAmountColumnTotal[];
+  amountColumnTotals: HardcoreAmountColumnTotal[];
+  hasMultipleAmountColumns: boolean;
+  overallTotal: number;
+}
+
+export interface HardcoreSummary {
+  tableId: string;
+  tableCode: string;
+  tableName: string;
+  siteName: string;
+  entryCount: number;
+  totalTrips: number;
+  baseAmountTotal?: number;
+  customAmountTotals?: HardcoreAmountColumnTotal[];
+  amountColumnCount?: number;
+  total: number;
+}
+

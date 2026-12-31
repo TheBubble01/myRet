@@ -19,6 +19,8 @@ import {
   Sliders,
   Wallet,
   Hammer,
+  Landmark,
+  Truck,
 } from 'lucide-react';
 import { UserProfile } from '../../types';
 import { isUserAdmin } from '../../utils/supabaseClient';
@@ -43,6 +45,8 @@ interface DashboardHeaderProps {
   onOpenCustomisation?: () => void;
   onOpenFunding?: () => void;
   onOpenArtisans?: () => void;
+  onOpenCentralExpenditure?: () => void;
+  onOpenHardcore?: () => void;
 }
 
 export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
@@ -62,6 +66,8 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onOpenCustomisation,
   onOpenFunding,
   onOpenArtisans,
+  onOpenCentralExpenditure,
+  onOpenHardcore,
 }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuContainerRef = useRef<HTMLDivElement>(null);
@@ -282,6 +288,34 @@ export const DashboardHeader: React.FC<DashboardHeaderProps> = ({
                     <span className="flex items-center gap-2.5">
                       <Hammer className="w-4 h-4 text-indigo-400 flex-shrink-0" />
                       <span>Artisans</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                  </button>
+                )}
+
+                {onOpenCentralExpenditure && (
+                  <button
+                    type="button"
+                    onClick={() => handleMenuAction(onOpenCentralExpenditure)}
+                    className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800 active:bg-slate-800/80 transition text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Landmark className="w-4 h-4 text-violet-400 flex-shrink-0" />
+                      <span>Central Expenditure</span>
+                    </span>
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+                  </button>
+                )}
+
+                {onOpenHardcore && (
+                  <button
+                    type="button"
+                    onClick={() => handleMenuAction(onOpenHardcore)}
+                    className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2.5 rounded-xl text-xs font-semibold text-slate-200 hover:text-white hover:bg-slate-800 active:bg-slate-800/80 transition text-left"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Truck className="w-4 h-4 text-orange-400 flex-shrink-0" />
+                      <span>HARDCORE</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
                   </button>

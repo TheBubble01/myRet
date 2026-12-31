@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileSpreadsheet, BarChart3, Wrench, Sparkles, Users, Wallet, Hammer } from 'lucide-react';
+import { FileSpreadsheet, BarChart3, Wrench, Sparkles, Users, Wallet, Hammer, Landmark, Truck } from 'lucide-react';
 import { ActiveUtility } from '../../types';
 
 interface UtilitiesNavProps {
@@ -20,11 +20,11 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
           <Wrench className="w-3.5 h-3.5 text-amber-500" /> Site Utilities
         </span>
         <span className="text-[10px] text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 font-semibold">
-          {isAdmin ? 'Admin Access Enabled' : 'Retirement, Funding & Artisans'}
+          {isAdmin ? 'Admin Access Enabled' : 'All Active Utilities'}
         </span>
       </div>
 
-      <div className={`grid grid-cols-1 ${isAdmin ? 'sm:grid-cols-2 lg:grid-cols-6' : 'sm:grid-cols-2 lg:grid-cols-5'} gap-2`}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
         {/* 1. Retirement - Active */}
         <button
           onClick={() => onSelectUtility('retirement')}
@@ -110,7 +110,65 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
           </div>
         </button>
 
-        {/* 4. User Management - Admin Only */}
+        {/* 4. Central Expenditure - Active (Stage 4) */}
+        <button
+          onClick={() => onSelectUtility('central_expenditure')}
+          className={`flex items-center gap-3 p-3 rounded-xl border text-left transition ${
+            activeUtility === 'central_expenditure'
+              ? 'bg-violet-500/15 border-violet-500/80 text-white shadow-sm'
+              : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+          }`}
+        >
+          <div
+            className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm flex-shrink-0 ${
+              activeUtility === 'central_expenditure'
+                ? 'bg-violet-500 text-white'
+                : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            <Landmark className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-white truncate">Central Expenditure</span>
+              <span className="w-2 h-2 rounded-full bg-violet-400 animate-pulse flex-shrink-0" />
+            </div>
+            <p className="text-[11px] text-violet-400 font-medium truncate">
+              {isAdmin ? 'Active &bull; Admin Ledger' : 'Read-Only &bull; Site View'}
+            </p>
+          </div>
+        </button>
+
+        {/* 5. HARDCORE - Active (Stage 4) */}
+        <button
+          onClick={() => onSelectUtility('hardcore')}
+          className={`flex items-center gap-3 p-3 rounded-xl border text-left transition ${
+            activeUtility === 'hardcore'
+              ? 'bg-orange-500/15 border-orange-500/80 text-white shadow-sm'
+              : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+          }`}
+        >
+          <div
+            className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm flex-shrink-0 ${
+              activeUtility === 'hardcore'
+                ? 'bg-orange-500 text-white'
+                : 'bg-slate-800 text-slate-400'
+            }`}
+          >
+            <Truck className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold text-white truncate">HARDCORE</span>
+              <span className="w-2 h-2 rounded-full bg-orange-400 animate-pulse flex-shrink-0" />
+            </div>
+            <p className="text-[11px] text-orange-400 font-medium truncate">
+              Active &bull; Rate &times; Trips
+            </p>
+          </div>
+        </button>
+
+        {/* 6. User Management - Admin Only */}
         {isAdmin && (
           <button
             onClick={() => onSelectUtility('user_management')}

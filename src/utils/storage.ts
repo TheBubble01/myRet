@@ -22,6 +22,12 @@ import {
   ArtisanRow,
   ArtisanTable,
   ArtisanTableTotals,
+  CentralExpenditureEntry,
+  CentralExpenditureSummary,
+  CentralExpenditureTable,
+  HardcoreEntry,
+  HardcoreSummary,
+  HardcoreTable,
 } from '../types';
 import { DEMO_USER, createDemoRetirement, createConnectedDemoRetirement } from './demoData';
 import { generateUUID } from './codeGenerator';
@@ -36,6 +42,17 @@ import {
   calculateArtisanTableTotals,
   createDefaultArtisanColumns,
 } from './artisanCalculations';
+import {
+  calculateCentralExpenditureSummary,
+  generateCentralExpenditureCode,
+  sortCentralExpenditureEntries,
+} from './centralExpenditureCalculations';
+import {
+  calculateHardcoreRowAmount,
+  calculateHardcoreSummary,
+  generateHardcoreCode,
+  normalizeHardcoreColumns,
+} from './hardcoreCalculations';
 
 type SyncTrigger = (type: SyncOperationType, entityId: string, payload: any, retirementId?: string) => void;
 let globalSyncTrigger: SyncTrigger | null = null;
@@ -104,6 +121,8 @@ const STORAGE_KEYS = {
   FUNDING_BREAKDOWNS: 'myret_funding_breakdowns',
   DISBURSEMENTS: 'myret_disbursements',
   ARTISAN_TABLES: 'myret_artisan_tables',
+  CENTRAL_EXPENDITURE: 'myret_central_expenditure_tables',
+  HARDCORE_TABLES: 'myret_hardcore_tables',
 };
 
 export const DEFAULT_COMPANY_HEADER_CONFIG: CompanyHeaderConfig = {
@@ -2045,6 +2064,240 @@ class StorageService {
     return calculateArtisanTableTotals(table);
   }
 
+  // --- Stage 4: Central Expenditure ---
+  private normalizeCentralExpenditureTable(
+    raw: Partial<CentralExpenditureTable>
+  ): CentralExpenditureTable {
+    const now = new Date().toISOString();
+    const entries: CentralExpenditureEntry[] = Array.isArray(raw.entries)
+      ? raw.entries.map((e) => ({
+          id: e?.id || generateUUID(),
+          date: normalizeDate(e?.date || ''),
+          description: String(e?.description || '').trim(),
+          amount: Math.max(0, roundMoney(Number(e?.amount) || 0)),
+          createdAt: e?.createdAt || now,
+          updatedAt: e?.updatedAt || now,
+        }))
+      : [];
+    return {
+      id: raw.id || generateUUID(),
+      code: raw.code || generateCentralExpenditureCode(),
+      name: String(raw.name || 'Central Expenditure').trim() || 'Central Expenditure',
+      siteName: String(raw.siteName || '').trim(),
+      entries: sortCentralExpenditureEntries(entries),
+      ownerId: raw.ownerId || '',
+      ownerName: raw.ownerName || '',
+      ownerDesignation: raw.ownerDesignation || '',
+      ownerEmail: raw.ownerEmail || '',
+      createdAt: raw.createdAt || now,
+      updatedAt: raw.updatedAt || now,
+      isDemo: raw.isDemo,
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getCentralExpenditureTables(options?: {
+    ownerId?: string;
+    matchingSiteNames?: string[];
+  }): CentralExpenditureTable[] {
+    const raw = this.getItem<CentralExpenditureTable[]>(STORAGE_KEYS.CENTRAL_EXPENDITURE, []);
+    let list = (Array.isArray(raw) ? raw : []).map((t) =>
+      this.normalizeCentralExpenditureTable(t)
+    );
+    if (options?.ownerId) {
+      list = list.filter((t) => t.ownerId === options.ownerId);
+    } else if (options?.matchingSiteNames) {
+      const normalizedSites = new Set(
+        options.matchingSiteNames
+          .map((s) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' '))
+          .filter(Boolean)
+      );
+      list = list.filter((t) => {
+        const site = String(t.siteName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        return Boolean(site) && normalizedSites.has(site);
+      });
+    }
+    return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getCentralExpenditureTableById(id: string): CentralExpenditureTable | undefined {
+    return this.getCentralExpenditureTables().find((t) => t.id === id);
+  }
+
+  saveCentralExpenditureTable(
+    table: CentralExpenditureTable,
+    skipSync = false
+  ): CentralExpenditureTable {
+    const all = this.getCentralExpenditureTables();
+    const existingIndex = all.findIndex((t) => t.id === table.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeCentralExpenditureTable({
+      ...table,
+      updatedAt: skipSync ? table.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : table.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.CENTRAL_EXPENDITURE, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_CENTRAL_EXPENDITURE', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  deleteCentralExpenditureTable(id: string, skipSync = false): void {
+    const all = this.getCentralExpenditureTables();
+    const existing = all.find((t) => t.id === id);
+    if (!existing) return;
+
+    this.setItem(
+      STORAGE_KEYS.CENTRAL_EXPENDITURE,
+      all.filter((t) => t.id !== id)
+    );
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_CENTRAL_EXPENDITURE', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
+  /** Reusable total accessor prepared for future Overall Summary linking. */
+  getCentralExpenditureSummary(id: string): CentralExpenditureSummary | undefined {
+    const table = this.getCentralExpenditureTableById(id);
+    if (!table) return undefined;
+    return calculateCentralExpenditureSummary(table);
+  }
+
+  // --- Stage 4: HARDCORE ---
+  private normalizeHardcoreTable(raw: Partial<HardcoreTable>): HardcoreTable {
+    const now = new Date().toISOString();
+    const columns = normalizeHardcoreColumns(raw.columns);
+    const entries: HardcoreEntry[] = Array.isArray(raw.entries)
+      ? raw.entries.map((e) => {
+          const rate = Math.max(0, roundMoney(Number(e?.rate) || 0));
+          const rawTrips = Number(e?.trips);
+          const trips = Number.isFinite(rawTrips) && rawTrips >= 0 ? Math.floor(rawTrips) : 0;
+          const customValues: Record<string, string | number> =
+            e?.customValues && typeof e.customValues === 'object' && !Array.isArray(e.customValues)
+              ? { ...e.customValues }
+              : {};
+          return {
+            id: e?.id || generateUUID(),
+            rate,
+            trips,
+            amount: calculateHardcoreRowAmount(rate, trips),
+            customValues,
+            createdAt: e?.createdAt || now,
+            updatedAt: e?.updatedAt || now,
+          };
+        })
+      : [];
+    return {
+      id: raw.id || generateUUID(),
+      code: raw.code || generateHardcoreCode(),
+      name: String(raw.name || 'HARDCORE').trim() || 'HARDCORE',
+      siteName: String(raw.siteName || '').trim(),
+      columns,
+      entries,
+      ownerId: raw.ownerId || '',
+      ownerName: raw.ownerName || '',
+      ownerDesignation: raw.ownerDesignation || '',
+      ownerEmail: raw.ownerEmail || '',
+      createdAt: raw.createdAt || now,
+      updatedAt: raw.updatedAt || now,
+      isDemo: raw.isDemo,
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getHardcoreTables(options?: { ownerId?: string }): HardcoreTable[] {
+    const raw = this.getItem<HardcoreTable[]>(STORAGE_KEYS.HARDCORE_TABLES, []);
+    let list = (Array.isArray(raw) ? raw : []).map((t) => this.normalizeHardcoreTable(t));
+    if (options?.ownerId) {
+      list = list.filter((t) => t.ownerId === options.ownerId);
+    }
+    return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getHardcoreTableById(id: string): HardcoreTable | undefined {
+    return this.getHardcoreTables().find((t) => t.id === id);
+  }
+
+  saveHardcoreTable(table: HardcoreTable, skipSync = false): HardcoreTable {
+    const all = this.getHardcoreTables();
+    const existingIndex = all.findIndex((t) => t.id === table.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeHardcoreTable({
+      ...table,
+      updatedAt: skipSync ? table.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : table.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.HARDCORE_TABLES, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_HARDCORE_TABLE', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  deleteHardcoreTable(id: string, skipSync = false): void {
+    const all = this.getHardcoreTables();
+    const existing = all.find((t) => t.id === id);
+    if (!existing) return;
+
+    this.setItem(
+      STORAGE_KEYS.HARDCORE_TABLES,
+      all.filter((t) => t.id !== id)
+    );
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_HARDCORE_TABLE', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
+  /** Reusable total accessor prepared for future Overall Summary linking. */
+  getHardcoreSummary(id: string): HardcoreSummary | undefined {
+    const table = this.getHardcoreTableById(id);
+    if (!table) return undefined;
+    return calculateHardcoreSummary(table);
+  }
+
   // --- Activity History ---
   getActivityLogs(retirementId: string): ActivityLog[] {
     const logs = this.getItem<ActivityLog[]>(STORAGE_KEYS.ACTIVITY_LOGS, []);
@@ -2158,6 +2411,21 @@ class StorageService {
     this.setItem(
       STORAGE_KEYS.ARTISAN_TABLES,
       allArtisans.filter((t) => !t.isDemo)
+    );
+
+    const allCentral = this.getItem<CentralExpenditureTable[]>(
+      STORAGE_KEYS.CENTRAL_EXPENDITURE,
+      []
+    );
+    this.setItem(
+      STORAGE_KEYS.CENTRAL_EXPENDITURE,
+      allCentral.filter((t) => !t.isDemo)
+    );
+
+    const allHardcore = this.getItem<HardcoreTable[]>(STORAGE_KEYS.HARDCORE_TABLES, []);
+    this.setItem(
+      STORAGE_KEYS.HARDCORE_TABLES,
+      allHardcore.filter((t) => !t.isDemo)
     );
   }
 

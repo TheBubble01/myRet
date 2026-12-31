@@ -13,6 +13,8 @@ import {
   FundingBreakdown,
   DisbursementTable,
   ArtisanTable,
+  CentralExpenditureTable,
+  HardcoreTable,
 } from '../types';
 import { generateUUID } from './codeGenerator';
 import { calculateAmount } from './currency';
@@ -260,6 +262,14 @@ class SyncService {
     } else if (type === 'DELETE_ARTISAN_TABLE') {
       this.queue = this.queue.filter(
         (item) => !(item.type === 'UPSERT_ARTISAN_TABLE' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_CENTRAL_EXPENDITURE') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UPSERT_CENTRAL_EXPENDITURE' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_HARDCORE_TABLE') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UPSERT_HARDCORE_TABLE' && item.entityId === entityId)
       );
     }
 
@@ -564,6 +574,24 @@ class SyncService {
           item.status = 'pending';
           item.lastError =
             'Artisan migration (20261231000300_artisan_tables.sql) not yet applied in Supabase.';
+          this.saveQueue();
+          continue;
+        }
+
+        // If the optional Stage 4 migration has not yet been applied in Supabase,
+        // keep Central Expenditure and HARDCORE items pending locally without blocking sync.
+        const isStage4Op =
+          item.type === 'UPSERT_CENTRAL_EXPENDITURE' ||
+          item.type === 'DELETE_CENTRAL_EXPENDITURE' ||
+          item.type === 'UPSERT_HARDCORE_TABLE' ||
+          item.type === 'DELETE_HARDCORE_TABLE';
+        if (isStage4Op && isMissingTableErr) {
+          console.info(
+            '[SyncService] Stage 4 tables not yet deployed in Supabase; keeping records cached locally and pending cloud deployment.'
+          );
+          item.status = 'pending';
+          item.lastError =
+            'Stage 4 migration (20261231000400_central_expenditure_and_hardcore.sql) not yet applied in Supabase.';
           this.saveQueue();
           continue;
         }
@@ -1293,6 +1321,118 @@ class SyncService {
         break;
       }
 
+      case 'UPSERT_CENTRAL_EXPENDITURE': {
+        const table: CentralExpenditureTable = item.payload;
+        if (!table || table.isDemo) return;
+        if (table.ownerId && table.ownerId !== currentUserId) {
+          console.warn('[SyncService] Skip central expenditure upload: user is not owner', table.id);
+          return;
+        }
+
+        const { error } = await supabase.from('central_expenditure_tables').upsert({
+          id: table.id,
+          code: table.code,
+          name: table.name,
+          site_name: table.siteName,
+          entries: table.entries || [],
+          owner_id: currentUserId,
+          owner_name: table.ownerName,
+          owner_designation: table.ownerDesignation,
+          owner_email: table.ownerEmail,
+          created_at: table.createdAt || new Date().toISOString(),
+          updated_at: table.updatedAt || new Date().toISOString(),
+        });
+        if (error) throw error;
+
+        const local = storage.getCentralExpenditureTableById(table.id);
+        if (local && local.updatedAt === table.updatedAt) {
+          storage.saveCentralExpenditureTable(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_CENTRAL_EXPENDITURE': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('central_expenditure_tables')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
+      case 'UPSERT_HARDCORE_TABLE': {
+        const table: HardcoreTable = item.payload;
+        if (!table || table.isDemo) return;
+        if (table.ownerId && table.ownerId !== currentUserId) {
+          console.warn('[SyncService] Skip hardcore table upload: user is not owner', table.id);
+          return;
+        }
+
+        const basePayload = {
+          id: table.id,
+          code: table.code,
+          name: table.name,
+          site_name: table.siteName,
+          entries: table.entries || [],
+          owner_id: currentUserId,
+          owner_name: table.ownerName,
+          owner_designation: table.ownerDesignation,
+          owner_email: table.ownerEmail,
+          created_at: table.createdAt || new Date().toISOString(),
+          updated_at: table.updatedAt || new Date().toISOString(),
+        };
+
+        let { error } = await supabase.from('hardcore_tables').upsert({
+          ...basePayload,
+          columns: table.columns || [],
+        });
+
+        // Graceful fallback if the additive 20261231000500_hardcore_configurable_columns.sql
+        // migration has not yet been run on the remote Supabase project.
+        if (
+          error &&
+          (error.code === 'PGRST204' ||
+            /columns.*schema cache|column.*["']?columns["']?.*does not exist/i.test(
+              error.message || ''
+            ))
+        ) {
+          console.warn(
+            '[SyncService] hardcore_tables.columns missing remotely; syncing entries without column layout until 20261231000500_hardcore_configurable_columns.sql is applied.'
+          );
+          const fallbackRes = await supabase.from('hardcore_tables').upsert(basePayload);
+          error = fallbackRes.error;
+        }
+
+        if (error) throw error;
+
+        const local = storage.getHardcoreTableById(table.id);
+        if (local && local.updatedAt === table.updatedAt) {
+          storage.saveHardcoreTable(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_HARDCORE_TABLE': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('hardcore_tables')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
       default:
         console.warn('[SyncService] Unknown sync operation:', item.type);
     }
@@ -1891,6 +2031,114 @@ class SyncService {
         }
       } catch {
         // Gracefully ignore if Stage 3 artisan migration has not yet been applied
+      }
+
+      // --- Pull Stage 4 Central Expenditure Tables (isolated) ---
+      try {
+        const { data: cloudCentral, error: cenErr } = await supabase
+          .from('central_expenditure_tables')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (!cenErr && Array.isArray(cloudCentral)) {
+          const pendingCenIds = new Set<string>();
+          for (const q of this.queue) {
+            if (q.type === 'UPSERT_CENTRAL_EXPENDITURE' || q.type === 'DELETE_CENTRAL_EXPENDITURE') {
+              pendingCenIds.add(q.entityId);
+            }
+          }
+
+          const cloudCenIds = new Set<string>();
+          for (const row of cloudCentral) {
+            cloudCenIds.add(row.id);
+            if (pendingCenIds.has(row.id)) continue;
+
+            storage.saveCentralExpenditureTable(
+              {
+                id: row.id,
+                code: row.code,
+                name: row.name || 'Central Expenditure',
+                siteName: row.site_name || '',
+                entries: Array.isArray(row.entries) ? row.entries : [],
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          const localCentral = storage.getCentralExpenditureTables({ ownerId: currentUserId });
+          for (const lc of localCentral) {
+            if (lc.isDemo || pendingCenIds.has(lc.id)) continue;
+            if (!cloudCenIds.has(lc.id) && !lc.hasSyncedToCloud) {
+              this.enqueue('UPSERT_CENTRAL_EXPENDITURE', lc.id, lc);
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 4 migration has not yet been applied
+      }
+
+      // --- Pull Stage 4 HARDCORE Tables (isolated) ---
+      try {
+        const { data: cloudHardcore, error: hdcErr } = await supabase
+          .from('hardcore_tables')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (!hdcErr && Array.isArray(cloudHardcore)) {
+          const pendingHdcIds = new Set<string>();
+          for (const q of this.queue) {
+            if (q.type === 'UPSERT_HARDCORE_TABLE' || q.type === 'DELETE_HARDCORE_TABLE') {
+              pendingHdcIds.add(q.entityId);
+            }
+          }
+
+          const cloudHdcIds = new Set<string>();
+          for (const row of cloudHardcore) {
+            cloudHdcIds.add(row.id);
+            if (pendingHdcIds.has(row.id)) continue;
+
+            storage.saveHardcoreTable(
+              {
+                id: row.id,
+                code: row.code,
+                name: row.name || 'HARDCORE',
+                siteName: row.site_name || '',
+                columns:
+                  Array.isArray(row.columns) && row.columns.length > 0
+                    ? row.columns
+                    : undefined,
+                entries: Array.isArray(row.entries) ? row.entries : [],
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          const localHardcore = storage.getHardcoreTables({ ownerId: currentUserId });
+          for (const lh of localHardcore) {
+            if (lh.isDemo || pendingHdcIds.has(lh.id)) continue;
+            if (!cloudHdcIds.has(lh.id) && !lh.hasSyncedToCloud) {
+              this.enqueue('UPSERT_HARDCORE_TABLE', lh.id, lh);
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 4 migration has not yet been applied
       }
 
       if (typeof navigator !== 'undefined' && navigator.onLine) {
