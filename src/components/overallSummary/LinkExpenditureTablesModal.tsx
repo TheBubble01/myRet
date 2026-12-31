@@ -206,7 +206,7 @@ export const LinkExpenditureTablesModal: React.FC<LinkExpenditureTablesModalProp
             <div>
               <h3 className="text-sm font-bold text-white">Link Expenditure Tables</h3>
               <p className="text-[11px] text-slate-400">
-                Manually select tables to include in Grand Total Summary (no automatic inclusion).
+                Manually select tables to include in Total Expenditure (no automatic inclusion).
               </p>
             </div>
           </div>

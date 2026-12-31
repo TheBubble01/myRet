@@ -84,31 +84,32 @@ import {
 import { storage } from '../src/utils/storage';
 import { syncService } from '../src/utils/syncService';
 
-// Hook jsPDF instance text calls to verify exact drawn strings per page
-const activePdfCapture: { list: Array<{ page: number; text: string }> | null } = { list: null };
+// Hook jsPDF instance text calls to verify exact drawn strings, page numbers, and alignment
+const activePdfCapture: { list: Array<{ page: number; text: string; align?: string }> | null } = { list: null };
 (jsPDF as any).API.events.push([
   'initialized',
   function (this: any) {
     const origText = this.text;
-    this.text = function (text: any, ...rest: any[]) {
+    this.text = function (text: any, x?: any, y?: any, opts?: any, ...rest: any[]) {
       if (activePdfCapture.list) {
         const page =
           typeof this.internal?.getCurrentPageInfo === 'function'
             ? this.internal.getCurrentPageInfo().pageNumber
             : 1;
+        const align = opts && typeof opts === 'object' ? opts.align : undefined;
         const pushStr = (s: any) => {
-          if (typeof s === 'string') activePdfCapture.list!.push({ page, text: s });
+          if (typeof s === 'string') activePdfCapture.list!.push({ page, text: s, align });
         };
         if (Array.isArray(text)) text.forEach(pushStr);
         else pushStr(text);
       }
-      return origText.call(this, text, ...rest);
+      return origText.call(this, text, x, y, opts, ...rest);
     };
   },
 ]);
 
 function spyPdfText() {
-  const captured: Array<{ page: number; text: string }> = [];
+  const captured: Array<{ page: number; text: string; align?: string }> = [];
   activePdfCapture.list = captured;
   return {
     captured,
@@ -689,9 +690,12 @@ async function main() {
     assert.ok(prepMixed.dateLimitationNotice.includes('Supply'));
   });
 
-  // 22-28: PDF & DOCX exports match UI totals, colours, merged TOTALS row, negative balances, Naira, cached branding
-  await check('PDF export renders Executive Summary, Grand Total Summary (₦19,898,607), negative balance (-₦4,898,607), NotoSans ₦, and cached branding', async () => {
+  // 22-28: Refined PDF & DOCX presentation — white tables, centered titles, plain-text comment, DISBURSEMENT RECEIVED, TOTAL EXPENDITURE, clean names, no sign-off
+  await check('PDF export renders centered titles (EXECUTIVE SUMMARY, DISBURSEMENT RECEIVED, TOTAL EXPENDITURE), plain-text comment, clean table names (preserving user parentheses), no sign-off, negative balance (-₦4,898,607), and NotoSans ₦', async () => {
     const s = seedReferenceSources();
+    // Rename Carpenter to include user-entered parentheses to verify they are preserved intact
+    storage.saveArtisanTable({ ...s.carpenter, name: 'Carpenter (Phase 2)' });
+
     const summary: OverallSummary = {
       id: 'osm-pdf-1',
       code: 'OSM-PDF123',
@@ -728,11 +732,37 @@ async function main() {
     assert.ok(Buffer.from(buf.slice(0, 8)).toString('ascii').startsWith('%PDF-'));
     assert.ok(Buffer.from(buf).toString('latin1').includes('NotoSans'));
 
+    // Standard 5-item summary should fit without trailing blank page
+    assert.equal((doc as any).getNumberOfPages(), 1, 'Standard 5-item PDF should fit cleanly on 1 page with no blank page');
+
+    // Verify centered titles
+    const execTitle = spy.captured.find((c) => c.text === 'EXECUTIVE SUMMARY');
+    const disbTitle = spy.captured.find((c) => c.text === 'DISBURSEMENT RECEIVED');
+    const expTitle = spy.captured.find((c) => c.text === 'TOTAL EXPENDITURE');
+    assert.ok(execTitle && execTitle.align === 'center', 'EXECUTIVE SUMMARY must be centered in PDF');
+    assert.ok(disbTitle && disbTitle.align === 'center', 'DISBURSEMENT RECEIVED must be centered in PDF');
+    assert.ok(expTitle && expTitle.align === 'center', 'TOTAL EXPENDITURE must be centered in PDF');
+
     const allText = spy.captured.map((c) => c.text).join('\n');
     assert.ok(allText.includes('Apex Civil Engineering Ltd'));
     assert.ok(allText.includes('OVERALL SUMMARY & EXECUTIVE SUMMARY'));
-    assert.ok(allText.includes('EXECUTIVE SUMMARY'));
-    assert.ok(allText.includes('GRAND TOTAL SUMMARY'));
+    assert.ok(!allText.includes('ADMIN FUNDS RECEIVED BREAKDOWN'), 'Old funding title must not appear');
+    assert.ok(!allText.includes('GRAND TOTAL SUMMARY'), 'Old grand total title must not appear');
+    assert.ok(!allText.includes('EXECUTIVE SUMMARY COMMENT'), 'Old comment heading must not appear');
+
+    // Clean Sites / Items names — no "(Artisan · ART-...)" suffix, user parentheses preserved
+    assert.ok(allText.includes('Carpenter (Phase 2)'), 'User-entered parentheses must remain intact');
+    assert.ok(!allText.includes('ART-CRP234'), 'Source codes must not appear in TOTAL EXPENDITURE table');
+    assert.ok(!allText.includes('(Artisan ·'), 'Source types must not be appended to Sites / Items');
+    assert.ok(!allText.includes('(Supply ·'), 'Supply type suffix must not be appended');
+
+    // No sign-off sections
+    assert.ok(!allText.includes('PREPARED & SUBMITTED'));
+    assert.ok(!allText.includes('REVIEWED & APPROVED'));
+    assert.ok(!allText.includes('Sign & Date'));
+    assert.ok(!allText.includes('Name / Designation / Stamp'));
+
+    // Exact values & negative balance
     assert.ok(allText.includes('Total Funds Received'));
     assert.ok(allText.includes('Total Expenditure'));
     assert.ok(allText.includes('Difference (Balance)'));
@@ -741,11 +771,38 @@ async function main() {
     assert.ok(allText.includes('-₦4,898,607'), 'Negative balance must be preserved in PDF');
     assert.ok(allText.includes('TOTALS'));
     assert.ok(allText.includes('Deficit pending Tranche 2 release.'));
-    assert.ok(allText.includes('Page 1 of'));
+    assert.ok(allText.includes('Page 1 of 1'));
+
+    // Verify long multi-line comment wraps naturally AND comment with ₦ renders cleanly in PDF
+    const longComment =
+      'The overall project expenditure remains closely monitored against approved client tranches; variance of ₦4,898,607 will be cleared immediately upon receipt of Tranche 2 mobilisation certification from Head Office.';
+    const spyLong = spyPdfText();
+    try {
+      await generateOverallSummaryPDF({ ...summary, comment: longComment });
+    } finally {
+      spyLong.restore();
+    }
+    const wrappedCommentCalls = spyLong.captured.filter(
+      (c) => c.text.includes('overall project expenditure') || c.text.includes('Tranche 2 mobilisation')
+    );
+    assert.ok(wrappedCommentCalls.length >= 2, 'Long comment must wrap naturally across multiple lines in PDF');
+
+    // Verify blank comment is omitted cleanly from PDF
+    const spyBlank = spyPdfText();
+    try {
+      await generateOverallSummaryPDF({ ...summary, comment: '   ' });
+    } finally {
+      spyBlank.restore();
+    }
+    const blankText = spyBlank.captured.map((c) => c.text).join('\n');
+    assert.ok(!blankText.includes('No Executive Summary comment'));
+    assert.ok(!blankText.includes('EXECUTIVE SUMMARY COMMENT'));
   });
 
-  await check('DOCX export renders exact spec colors (#EEF2F7, #00B050, #FF0000, #0070C0, #1B365D, #F8FAFC, #E2E8F0), typography (12/14/16pt), merged TOTALS (gridSpan=2), and exact ₦ values', async () => {
+  await check('DOCX export renders white table backgrounds, centered keepNext titles in exact order, plain-text comment (omitted when blank), clean table names, merged TOTALS (gridSpan=2), monetary accents, and zero sign-off blocks', async () => {
     const s = seedReferenceSources();
+    storage.saveArtisanTable({ ...s.carpenter, name: 'Carpenter (Phase 2)' });
+
     const summary: OverallSummary = {
       id: 'osm-docx-1',
       code: 'OSM-DOC456',
@@ -775,42 +832,104 @@ async function main() {
     assert.ok(blob.size > 3000);
     const { docXml, footerXml } = extractDocxXml(new Uint8Array(await blob.arrayBuffer()));
 
-    // Exact Word spec colours
-    assert.ok(docXml.includes(`w:fill="${OVERALL_SUMMARY_COLORS.execLabelBg}"`), 'Missing #EEF2F7');
+    // White backgrounds on all Stage 6 report tables (old coloured table fills removed)
+    assert.ok(docXml.includes('w:fill="FFFFFF"'), 'Missing white table cell fill');
+    assert.ok(!docXml.includes('w:fill="EEF2F7"'), 'Old #EEF2F7 fill must be removed');
+    assert.ok(!docXml.includes('w:fill="E2E8F0"'), 'Old #E2E8F0 total fill must be removed');
+
+    // Only 5 tables total: banner, metadata, Executive Summary, Disbursement Received, Total Expenditure (no comment table, no sign-off table!)
+    const tables = docXml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g) || [];
+    assert.equal(tables.length, 5, `Expected exactly 5 tables (banner, meta, exec, disb, exp), got ${tables.length}`);
+    for (const stage6Table of tables.slice(2)) {
+      assert.ok(!stage6Table.includes('w:fill="1B365D"'), 'Stage 6 tables must not have navy header fill');
+      assert.ok(!stage6Table.includes('w:fill="F8FAFC"'), 'Stage 6 tables must not have alternating row shading');
+      assert.ok(!stage6Table.includes('w:fill="EEF2F7"'), 'Stage 6 tables must not have shaded label cells');
+      assert.ok(!stage6Table.includes('w:fill="E2E8F0"'), 'Stage 6 tables must not have shaded total rows');
+    }
+
+    // Monetary text accents preserved in Executive Summary
     assert.ok(docXml.includes(`w:val="${OVERALL_SUMMARY_COLORS.fundsReceivedText}"`), 'Missing #00B050');
     assert.ok(docXml.includes(`w:val="${OVERALL_SUMMARY_COLORS.expenditureText}"`), 'Missing #FF0000');
     assert.ok(docXml.includes(`w:val="${OVERALL_SUMMARY_COLORS.balanceText}"`), 'Missing #0070C0');
-    assert.ok(docXml.includes(`w:fill="${OVERALL_SUMMARY_COLORS.tableHeaderBg}"`), 'Missing #1B365D');
-    assert.ok(docXml.includes(`w:fill="${OVERALL_SUMMARY_COLORS.rowOddBg}"`), 'Missing #F8FAFC');
-    assert.ok(docXml.includes(`w:fill="${OVERALL_SUMMARY_COLORS.totalRowBg}"`), 'Missing #E2E8F0');
 
-    // Typography half-points: 12pt=24, 14pt=28, 16pt=32
-    assert.ok(docXml.includes('w:sz w:val="24"'));
-    assert.ok(docXml.includes('w:sz w:val="28"'));
-    assert.ok(docXml.includes('w:sz w:val="32"'));
+    // Centered headings with keepNext in exact report order
+    const idxExec = docXml.indexOf('>EXECUTIVE SUMMARY<');
+    const idxComment = docXml.indexOf('>Positive balance verified.<');
+    const idxDisb = docXml.indexOf('>DISBURSEMENT RECEIVED<');
+    const idxExp = docXml.indexOf('>TOTAL EXPENDITURE<');
+    assert.ok(idxExec > 0 && idxComment > idxExec && idxDisb > idxComment && idxExp > idxDisb, 'Report sections must follow exact order: EXECUTIVE SUMMARY -> comment -> DISBURSEMENT RECEIVED -> TOTAL EXPENDITURE');
+    assert.ok(docXml.includes('<w:keepNext/>'), 'Centered section headings must use keepNext to stay with tables');
+    assert.ok(docXml.includes('<w:jc w:val="center"/>'), 'Section headings must be centered');
 
-    // Grand Total Summary 3 columns & merged TOTALS row (gridSpan=2)
+    // Old headings & sign-off blocks completely removed
+    assert.ok(!docXml.includes('ADMIN FUNDS RECEIVED BREAKDOWN'));
+    assert.ok(!docXml.includes('GRAND TOTAL SUMMARY'));
+    assert.ok(!docXml.includes('EXECUTIVE SUMMARY COMMENT'));
+    assert.ok(!docXml.includes('PREPARED &amp; SUBMITTED'));
+    assert.ok(!docXml.includes('REVIEWED &amp; APPROVED'));
+    assert.ok(!docXml.includes('Sign &amp; Date'));
+    assert.ok(!docXml.includes('Name / Designation / Stamp'));
+
+    // Clean Sites / Items names preserving user parentheses
+    assert.ok(docXml.includes('>Carpenter (Phase 2)<'), 'User parentheses must be preserved verbatim');
+    assert.ok(docXml.includes('>Ironworker<'));
+    assert.ok(docXml.includes('>Central Expenditure<'));
+    assert.ok(docXml.includes('>Supply<'));
+    assert.ok(!docXml.includes('ART-CRP234'), 'Source codes must not appear in TOTAL EXPENDITURE table');
+    assert.ok(!docXml.includes('(Artisan ·'));
+
+    // TOTAL EXPENDITURE 3 columns & merged TOTALS row (gridSpan=2)
     assert.ok(docXml.includes('>S/N<'));
     assert.ok(docXml.includes('>Sites / Items<'));
     assert.ok(docXml.includes('>Amounts<'));
     assert.ok(docXml.includes('>TOTALS<'));
     assert.ok(docXml.includes('w:gridSpan w:val="2"'), 'Missing merged TOTALS cell (gridSpan=2)');
 
+    // Verify blue (#0070C0) italic comment in DOCX
+    const commentMatch = docXml.match(/<w:r>[\s\S]*?>Positive balance verified\.<[\s\S]*?<\/w:r>/);
+    assert.ok(commentMatch, 'Comment run must exist in DOCX');
+    assert.ok(commentMatch[0].includes('<w:i/>'), 'Executive Summary comment must be italic in DOCX');
+    assert.ok(
+      commentMatch[0].includes(`w:val="${OVERALL_SUMMARY_COLORS.balanceText}"`),
+      'Executive Summary comment must be blue #0070C0 in DOCX'
+    );
+
+    // Verify DISBURSEMENT RECEIVED total row: BOTH label and amount are bold green (#00B050)
+    const disbTableXml = tables[3];
+    const disbTotalRowMatch = disbTableXml.match(/<w:tr>[\s\S]*?TOTAL FUNDS RECEIVED[\s\S]*?<\/w:tr>/);
+    assert.ok(disbTotalRowMatch, 'DISBURSEMENT RECEIVED total row must exist');
+    const greenMatches = disbTotalRowMatch[0].match(/w:val="00B050"/g) || [];
+    assert.ok(greenMatches.length >= 2, 'Both TOTAL FUNDS RECEIVED label and amount must be green #00B050 in DOCX');
+    assert.ok((disbTotalRowMatch[0].match(/<w:b\/>/g) || []).length >= 2, 'Both TOTAL FUNDS RECEIVED label and amount must be bold in DOCX');
+
+    // Verify TOTAL EXPENDITURE total row: BOTH TOTALS label and amount are bold red (#FF0000)
+    const expTableXml = tables[4];
+    const expTotalRowMatch = expTableXml.match(/<w:tr>[\s\S]*?>TOTALS<[\s\S]*?<\/w:tr>/);
+    assert.ok(expTotalRowMatch, 'TOTAL EXPENDITURE TOTALS row must exist');
+    const redMatches = expTotalRowMatch[0].match(/w:val="FF0000"/g) || [];
+    assert.ok(redMatches.length >= 2, 'Both TOTALS label and amount must be red #FF0000 in DOCX');
+    assert.ok((expTotalRowMatch[0].match(/<w:b\/>/g) || []).length >= 2, 'Both TOTALS label and amount must be bold in DOCX');
+
+    // Verify full-line spacing (~16pt / 320 twips) before DISBURSEMENT RECEIVED and TOTAL EXPENDITURE
+    assert.ok(docXml.includes('w:before="320"'), 'Section headings must have one full blank line (320 twips) spacing before them');
+
     // Exact values matching application & PDF
     assert.ok(docXml.includes('Apex Civil Engineering Ltd'));
     assert.ok(docXml.includes('₦25,000,000'));
     assert.ok(docXml.includes('₦19,898,607'));
     assert.ok(docXml.includes('₦5,101,393'));
-    assert.ok(docXml.includes('Positive balance verified.'));
     assert.ok(footerXml.includes('PAGE') && footerXml.includes('NUMPAGES'));
 
-    // Also verify negative balance in DOCX
+    // Verify negative balance AND blank comment omission in DOCX
     const negBlob = await generateOverallSummaryDOCX({
       ...summary,
+      comment: '   ',
       fundingLinks: [{ fundingId: s.adminFnd1.id, addedAt: now }],
     });
     const { docXml: negXml } = extractDocxXml(new Uint8Array(await negBlob.arrayBuffer()));
     assert.ok(negXml.includes('-₦4,898,607'), 'Negative balance must be preserved in DOCX');
+    assert.ok(!negXml.includes('No Executive Summary comment'), 'Empty comment must be omitted from DOCX');
+    assert.ok(!negXml.includes('Positive balance verified.'));
   });
 
   await check('Multi-page PDF & DOCX pagination (22 linked items) and custom renamed/disabled metadata fields render cleanly', async () => {
@@ -955,10 +1074,27 @@ async function main() {
     assert.ok(!/DROP\s+TABLE/i.test(sql));
     assert.ok(!/ALTER\s+TABLE\s+public\.(?!overall_summaries)/i.test(sql));
 
-    // Strict Stage 6 scope exclusions
+    // Strict Stage 6 scope exclusions & presentation refinement checks
     const modalSrc = fs.readFileSync('src/components/overallSummary/OverallSummaryModal.tsx', 'utf8');
     assert.ok(!/Export Excel|\.xlsx/i.test(modalSrc));
     assert.ok(!/showCompanyHeader/i.test(modalSrc));
+    assert.ok(modalSrc.includes('EXECUTIVE SUMMARY'));
+    assert.ok(modalSrc.includes('DISBURSEMENT RECEIVED'));
+    assert.ok(modalSrc.includes('TOTAL EXPENDITURE'));
+    assert.ok(!modalSrc.includes('GRAND TOTAL SUMMARY'));
+    assert.ok(!modalSrc.includes('ADMIN FUNDS RECEIVED BREAKDOWN'));
+    assert.ok(!/EXECUTIVE SUMMARY COMMENT/i.test(modalSrc));
+    assert.ok(!modalSrc.includes('#1B365D'), 'Workspace tables must not use navy header fill');
+    assert.ok(!modalSrc.includes('#EEF2F7'), 'Workspace tables must not use shaded label fill');
+    assert.ok(!modalSrc.includes('#F8FAFC'), 'Workspace tables must not use alternating row shading');
+    assert.ok(!modalSrc.includes('#E2E8F0'), 'Workspace tables must not use shaded total fill');
+    assert.ok(modalSrc.includes('italic text-[#0070C0]'), 'Workspace comment must be italic blue #0070C0');
+    assert.ok(modalSrc.includes('text-[#00B050] uppercase tracking-wide'), 'Workspace TOTAL FUNDS RECEIVED label must be green #00B050');
+    assert.ok(modalSrc.includes('text-[#FF0000] uppercase tracking-wide'), 'Workspace TOTALS label must be red #FF0000');
+
+    // Preserve existing sign-off blocks in unrelated report exporters
+    const otherPdfSrc = fs.readFileSync('src/utils/pdfGenerator.ts', 'utf8');
+    assert.ok(/Prepared By|Submitted By|Approved By|Sign/i.test(otherPdfSrc), 'Other report PDF sign-off sections must remain preserved');
 
     // Stage 1-5 calculation sanity checks
     const s = seedReferenceSources();

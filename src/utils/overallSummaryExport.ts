@@ -31,15 +31,14 @@ import { loadPDFFonts } from './pdfFonts';
 import { decodeImageDataUrl, formatDisplayDate } from './reportData';
 import { DEFAULT_COMPANY_HEADER_CONFIG, storage } from './storage';
 
-const NAVY_RGB: [number, number, number] = [27, 54, 93]; // #1B365D
-const EXEC_LABEL_BG_RGB: [number, number, number] = [238, 242, 247]; // #EEF2F7
+const NAVY_RGB: [number, number, number] = [27, 54, 93]; // #1B365D (company banner & headings)
+const DARK_TEXT_RGB: [number, number, number] = [15, 23, 42]; // #0F172A
+const WHITE_RGB: [number, number, number] = [255, 255, 255]; // #FFFFFF
 const FUNDS_GREEN_RGB: [number, number, number] = [0, 176, 80]; // #00B050
 const EXP_RED_RGB: [number, number, number] = [255, 0, 0]; // #FF0000
 const BAL_BLUE_RGB: [number, number, number] = [0, 112, 192]; // #0070C0
-const ROW_EVEN_RGB: [number, number, number] = [255, 255, 255]; // #FFFFFF
-const ROW_ODD_RGB: [number, number, number] = [248, 250, 252]; // #F8FAFC
-const TOTAL_BG_RGB: [number, number, number] = [226, 232, 240]; // #E2E8F0
 const BORDER_RGB: [number, number, number] = [203, 213, 225]; // #CBD5E1
+const TOTAL_BORDER_RGB: [number, number, number] = [100, 116, 139]; // #64748B
 
 export interface OverallSummaryExportOptions {
   startDate?: string;
@@ -142,13 +141,14 @@ function resolvePreparedData(
 /**
  * Generates an Overall Summary & Executive Summary PDF using the single shared
  * PreparedOverallSummaryData source:
- * - Cached company header & logo
- * - Enabled & renamed report metadata
- * - Styled Executive Summary (#EEF2F7 labels, #00B050 14pt Funds, #FF0000 16pt Expenditure, #0070C0 16pt signed Balance)
- * - Admin Funds Received Breakdown details
- * - GRAND TOTAL SUMMARY (3 columns, #1B365D 14pt bold header, #FFFFFF/#F8FAFC rows, merged TOTALS row in #E2E8F0)
- * - Executive Summary Comment & Audit Sign-off block
- * - Offline NotoSans Unicode font for ₦ rendering & page numbering
+ * 1. Cached company header & report title
+ * 2. Enabled & renamed report metadata
+ * 3. EXECUTIVE SUMMARY (centered heading, crisp white table, retained green/red/blue amounts)
+ * 4. Plain-text Admin comment immediately below Executive Summary (omitted when blank)
+ * 5. DISBURSEMENT RECEIVED (centered heading, crisp white table of linked Admin funding breakdowns)
+ * 6. TOTAL EXPENDITURE (centered heading, crisp white 3-column table with clean table names & merged TOTALS row)
+ * - Ends cleanly after TOTAL EXPENDITURE with page numbering footer (no sign-off block)
+ * - Offline NotoSans Unicode font for ₦ rendering
  */
 export async function generateOverallSummaryPDF(
   summary: OverallSummary,
@@ -183,13 +183,23 @@ export async function generateOverallSummaryPDF(
   const pageHeight = doc.internal.pageSize.getHeight(); // 297mm
   const marginX = 14;
   const usableW = pageWidth - marginX * 2; // 182mm
+  const centerX = pageWidth / 2;
   let currentY = 14;
 
   const ensureSpace = (neededMm: number) => {
-    if (currentY + neededMm > pageHeight - 20) {
+    if (currentY + neededMm > pageHeight - 19) {
       doc.addPage();
       currentY = 16;
     }
+  };
+
+  const drawCenteredSectionTitle = (title: string, minTableBlockMm = 40) => {
+    ensureSpace(minTableBlockMm);
+    doc.setFont(fontName, 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(...DARK_TEXT_RGB);
+    doc.text(title, centerX, currentY, { align: 'center' });
+    currentY += 3.2; // comfortable gap (~9pt) between heading and table
   };
 
   // --- 1. Company Header Banner with Logo ---
@@ -296,7 +306,7 @@ export async function generateOverallSummaryPDF(
         content: `${left.label} ${left.value}`,
         styles: {
           fillColor: [248, 250, 252],
-          textColor: [15, 23, 42],
+          textColor: DARK_TEXT_RGB,
           fontSize: 8.5,
           fontStyle: 'normal',
         },
@@ -305,7 +315,7 @@ export async function generateOverallSummaryPDF(
         content: right ? `${right.label} ${right.value}` : '',
         styles: {
           fillColor: [248, 250, 252],
-          textColor: [15, 23, 42],
+          textColor: DARK_TEXT_RGB,
           fontSize: 8.5,
           fontStyle: 'normal',
         },
@@ -330,27 +340,18 @@ export async function generateOverallSummaryPDF(
       1: { cellWidth: usableW / 2 },
     },
   });
-  currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 6;
+  currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 6.5;
 
   // --- 3. EXECUTIVE SUMMARY ---
-  ensureSpace(45);
-  doc.setFont(fontName, 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(...NAVY_RGB);
-  doc.text('EXECUTIVE SUMMARY', marginX, currentY);
-  doc.setFont(fontName, 'normal');
-  doc.setFontSize(8.2);
-  doc.setTextColor(71, 85, 105);
-  doc.text(data.activeScopeLabel, pageWidth - marginX, currentY, { align: 'right' });
-  currentY += 3;
+  drawCenteredSectionTitle('EXECUTIVE SUMMARY', 44);
 
   const execBody: any[] = [
     [
       {
         content: 'Total Funds Received',
         styles: {
-          fillColor: EXEC_LABEL_BG_RGB,
-          textColor: [15, 23, 42],
+          fillColor: WHITE_RGB,
+          textColor: DARK_TEXT_RGB,
           fontStyle: 'bold',
           fontSize: 12,
           halign: 'left',
@@ -359,7 +360,7 @@ export async function generateOverallSummaryPDF(
       {
         content: formatNaira(data.activeFundsReceived),
         styles: {
-          fillColor: ROW_EVEN_RGB,
+          fillColor: WHITE_RGB,
           textColor: FUNDS_GREEN_RGB,
           fontStyle: 'bold',
           fontSize: 14,
@@ -371,8 +372,8 @@ export async function generateOverallSummaryPDF(
       {
         content: 'Total Expenditure',
         styles: {
-          fillColor: EXEC_LABEL_BG_RGB,
-          textColor: [15, 23, 42],
+          fillColor: WHITE_RGB,
+          textColor: DARK_TEXT_RGB,
           fontStyle: 'bold',
           fontSize: 12,
           halign: 'left',
@@ -381,7 +382,7 @@ export async function generateOverallSummaryPDF(
       {
         content: formatNaira(data.activeExpenditure),
         styles: {
-          fillColor: ROW_EVEN_RGB,
+          fillColor: WHITE_RGB,
           textColor: EXP_RED_RGB,
           fontStyle: 'bold',
           fontSize: 16,
@@ -393,8 +394,8 @@ export async function generateOverallSummaryPDF(
       {
         content: 'Difference (Balance)',
         styles: {
-          fillColor: EXEC_LABEL_BG_RGB,
-          textColor: [15, 23, 42],
+          fillColor: WHITE_RGB,
+          textColor: DARK_TEXT_RGB,
           fontStyle: 'bold',
           fontSize: 12,
           halign: 'left',
@@ -403,7 +404,7 @@ export async function generateOverallSummaryPDF(
       {
         content: formatSignedNaira(data.activeDifferenceBalance),
         styles: {
-          fillColor: ROW_EVEN_RGB,
+          fillColor: WHITE_RGB,
           textColor: BAL_BLUE_RGB,
           fontStyle: 'bold',
           fontSize: 16,
@@ -426,64 +427,104 @@ export async function generateOverallSummaryPDF(
     theme: 'grid',
     styles: {
       font: fontName,
-      cellPadding: { top: 3.2, bottom: 3.2, left: 3.8, right: 3.8 },
+      fillColor: WHITE_RGB,
+      textColor: DARK_TEXT_RGB,
+      cellPadding: { top: 2.6, bottom: 2.6, left: 3.8, right: 3.8 },
       lineColor: BORDER_RGB,
       lineWidth: 0.25,
       valign: 'middle',
     },
     headStyles: {
       font: fontName,
-      fillColor: NAVY_RGB,
-      textColor: [255, 255, 255],
+      fillColor: WHITE_RGB,
+      textColor: DARK_TEXT_RGB,
       fontStyle: 'bold',
-      fontSize: 14,
-      cellPadding: { top: 3.2, bottom: 3.2, left: 3.8, right: 3.8 },
+      fontSize: 12.5,
+      lineColor: BORDER_RGB,
+      lineWidth: 0.25,
+      cellPadding: { top: 2.6, bottom: 2.6, left: 3.8, right: 3.8 },
     },
     columnStyles: {
       0: { cellWidth: usableW * 0.56 },
       1: { cellWidth: usableW * 0.44 },
     },
   });
-  currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 4;
+  currentY = (doc as any).lastAutoTable?.finalY || currentY;
 
-  // Period vs Cumulative Breakdown when a reporting period filter is active
+  // --- 4. Admin's Comment as Italic Blue (#0070C0) Plain Text Immediately Below Executive Summary ---
+  const trimmedComment = (data.summary.comment || '').trim();
+  const hasExtendedUnicode = /[^\t\r\n\x20-\xFF]/.test(trimmedComment);
+  let commentRendered = false;
+  if (trimmedComment) {
+    commentRendered = true;
+    currentY += 5.0; // small comfortable gap below Executive Summary table
+    // Use native Helvetica-Oblique for standard text; use NotoSans + 12deg PDF oblique matrix when text includes Unicode like ₦
+    if (hasExtendedUnicode) {
+      doc.setFont(fontName, 'normal');
+    } else {
+      doc.setFont('helvetica', 'italic');
+    }
+    doc.setFontSize(10.5);
+    doc.setTextColor(...BAL_BLUE_RGB);
+    const commentLines: string[] = doc.splitTextToSize(trimmedComment, usableW);
+    const lineHeightMm = 4.6;
+    const scaleK = (doc.internal as any).scaleFactor || 72 / 25.4;
+    const pageHeightPt = pageHeight * scaleK;
+    for (const line of commentLines) {
+      ensureSpace(lineHeightMm + 2);
+      if (hasExtendedUnicode) {
+        const yPt = pageHeightPt - currentY * scaleK;
+        const slant = 0.2126; // ~12deg italic slant preserving baseline origin
+        (doc.internal as any).write(`q 1 0 ${slant} 1 ${(-slant * yPt).toFixed(2)} 0 cm`);
+        doc.text(line, marginX, currentY);
+        (doc.internal as any).write('Q');
+      } else {
+        doc.text(line, marginX, currentY);
+      }
+      currentY += lineHeightMm;
+    }
+    doc.setFont(fontName, 'normal');
+  }
+
+  // Optional Period vs Cumulative Breakdown when a reporting period filter is active
   if (data.hasDateRange) {
+    currentY += 5;
     ensureSpace(26);
     const periodSummaryBody: any[] = [
       [
-        { content: 'Period Figures', styles: { fontStyle: 'bold', fillColor: EXEC_LABEL_BG_RGB } },
-        { content: formatNaira(data.periodFundsReceived), styles: { halign: 'right', textColor: FUNDS_GREEN_RGB, fontStyle: 'bold' } },
+        { content: 'Period Figures', styles: { fontStyle: 'bold', fillColor: WHITE_RGB, textColor: DARK_TEXT_RGB } },
+        { content: formatNaira(data.periodFundsReceived), styles: { halign: 'right', fillColor: WHITE_RGB, textColor: FUNDS_GREEN_RGB, fontStyle: 'bold' } },
         {
           content:
             data.periodTotalExpenditure !== null
               ? formatNaira(data.periodTotalExpenditure)
               : `${formatNaira(data.periodDatedExpenditure)} (dated only)`,
-          styles: { halign: 'right', textColor: EXP_RED_RGB, fontStyle: 'bold' },
+          styles: { halign: 'right', fillColor: WHITE_RGB, textColor: EXP_RED_RGB, fontStyle: 'bold' },
         },
         {
           content:
             data.periodDifferenceBalance !== null
               ? formatSignedNaira(data.periodDifferenceBalance)
               : 'Incomplete (undated sources)',
-          styles: { halign: 'right', textColor: BAL_BLUE_RGB, fontStyle: 'bold' },
+          styles: { halign: 'right', fillColor: WHITE_RGB, textColor: BAL_BLUE_RGB, fontStyle: 'bold' },
         },
       ],
       [
-        { content: 'Cumulative (Up to End Date)', styles: { fontStyle: 'bold', fillColor: EXEC_LABEL_BG_RGB } },
-        { content: formatNaira(data.cumulativeFundsReceived), styles: { halign: 'right', textColor: FUNDS_GREEN_RGB, fontStyle: 'bold' } },
+        { content: 'Cumulative (Up to End Date)', styles: { fontStyle: 'bold', fillColor: WHITE_RGB, textColor: DARK_TEXT_RGB } },
+        { content: formatNaira(data.cumulativeFundsReceived), styles: { halign: 'right', fillColor: WHITE_RGB, textColor: FUNDS_GREEN_RGB, fontStyle: 'bold' } },
         {
           content:
             data.cumulativeTotalExpenditure !== null
               ? formatNaira(data.cumulativeTotalExpenditure)
               : `${formatNaira(data.cumulativeDatedExpenditure)} (dated only)`,
-          styles: { halign: 'right', textColor: EXP_RED_RGB, fontStyle: 'bold' },
+          styles: { halign: 'right', fillColor: WHITE_RGB, textColor: EXP_RED_RGB, fontStyle: 'bold' },
         },
         {
           content:
             data.cumulativeDifferenceBalance !== null
               ? formatSignedNaira(data.cumulativeDifferenceBalance)
               : 'Incomplete (undated sources)',
-          styles: { halign: 'right', textColor: BAL_BLUE_RGB, fontStyle: 'bold' },
+          styles: { halign: 'right', fillColor: WHITE_RGB, textColor: BAL_BLUE_RGB, fontStyle: 'bold' },
         },
       ],
     ];
@@ -504,23 +545,28 @@ export async function generateOverallSummaryPDF(
       styles: {
         font: fontName,
         fontSize: 9,
-        cellPadding: { top: 2.2, bottom: 2.2, left: 2.8, right: 2.8 },
+        fillColor: WHITE_RGB,
+        textColor: DARK_TEXT_RGB,
+        cellPadding: { top: 2.4, bottom: 2.4, left: 3, right: 3 },
         lineColor: BORDER_RGB,
-        lineWidth: 0.2,
+        lineWidth: 0.25,
       },
       headStyles: {
         font: fontName,
-        fillColor: [51, 65, 85],
-        textColor: [255, 255, 255],
+        fillColor: WHITE_RGB,
+        textColor: DARK_TEXT_RGB,
         fontStyle: 'bold',
         fontSize: 9.5,
+        lineColor: BORDER_RGB,
+        lineWidth: 0.25,
       },
     });
-    currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 3.5;
+    currentY = (doc as any).lastAutoTable?.finalY || currentY;
   }
 
   // Undated-source / missing-source notices
   if (data.dateLimitationNotice) {
+    currentY += 5;
     ensureSpace(16);
     const noticeLines = doc.splitTextToSize(`DATE FILTER NOTE: ${data.dateLimitationNotice}`, usableW - 8);
     const boxH = Math.max(10, noticeLines.length * 4 + 4);
@@ -531,10 +577,11 @@ export async function generateOverallSummaryPDF(
     doc.setFontSize(8.2);
     doc.setTextColor(146, 64, 14);
     doc.text(noticeLines, marginX + 4, currentY + 5);
-    currentY += boxH + 4;
+    currentY += boxH;
   }
 
   if (data.missingExpenditureCount > 0 || data.missingFundingCount > 0) {
+    currentY += 5;
     ensureSpace(14);
     const warnMsg = `LINK ATTENTION REQUIRED: ${data.missingExpenditureCount} linked expenditure table(s) and ${data.missingFundingCount} linked funding breakdown(s) are currently missing or deleted. Missing links are NOT counted as confirmed zero values.`;
     const warnLines = doc.splitTextToSize(warnMsg, usableW - 8);
@@ -546,35 +593,14 @@ export async function generateOverallSummaryPDF(
     doc.setFontSize(8.2);
     doc.setTextColor(153, 27, 27);
     doc.text(warnLines, marginX + 4, currentY + 5);
-    currentY += boxH + 4;
+    currentY += boxH;
   }
 
-  // Executive Summary Comment
-  ensureSpace(18);
-  const commentText =
-    data.summary.comment.trim() || 'No Executive Summary comment entered.';
-  const commentLines = doc.splitTextToSize(commentText, usableW - 8);
-  const commentH = Math.max(14, commentLines.length * 4.4 + 9);
-  doc.setFillColor(...EXEC_LABEL_BG_RGB);
-  doc.setDrawColor(...BORDER_RGB);
-  doc.roundedRect(marginX, currentY, usableW, commentH, 1.5, 1.5, 'FD');
-  doc.setFont(fontName, 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(...NAVY_RGB);
-  doc.text('EXECUTIVE SUMMARY COMMENT:', marginX + 4, currentY + 5.2);
-  doc.setFont(fontName, 'normal');
-  doc.setFontSize(9.5);
-  doc.setTextColor(30, 41, 59);
-  doc.text(commentLines, marginX + 4, currentY + 10.2);
-  currentY += commentH + 6;
+  // Full blank line of visual spacing (~5.2mm clear gap) before DISBURSEMENT RECEIVED heading
+  currentY += commentRendered && !data.hasDateRange && !data.dateLimitationNotice && data.missingExpenditureCount === 0 && data.missingFundingCount === 0 ? 4.8 : 8.4;
 
-  // --- 4. ADMIN FUNDS RECEIVED BREAKDOWN DETAILS ---
-  ensureSpace(34);
-  doc.setFont(fontName, 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(...NAVY_RGB);
-  doc.text('ADMIN FUNDS RECEIVED BREAKDOWN', marginX, currentY);
-  currentY += 3;
+  // --- 5. DISBURSEMENT RECEIVED (Admin's manually linked company Funds Received Breakdowns) ---
+  drawCenteredSectionTitle('DISBURSEMENT RECEIVED', 40);
 
   const fundingBody: any[] = [];
   if (data.fundingSources.length === 0) {
@@ -583,7 +609,7 @@ export async function generateOverallSummaryPDF(
         content: 'No Admin Funds Received Breakdowns linked to this Overall Summary.',
         colSpan: 4,
         styles: {
-          fillColor: ROW_EVEN_RGB,
+          fillColor: WHITE_RGB,
           textColor: [100, 116, 139],
           halign: 'center',
           fontSize: 10.5,
@@ -592,30 +618,29 @@ export async function generateOverallSummaryPDF(
     ]);
   } else {
     data.fundingSources.forEach((f, idx) => {
-      const bg = idx % 2 === 0 ? ROW_EVEN_RGB : ROW_ODD_RGB;
       const isActivePeriod = data.hasDateRange && data.canCalculateReliablePeriodBalance;
       const displayAmt = isActivePeriod ? f.periodTotal : f.allTimeTotal;
       const receiptList = isActivePeriod ? f.periodReceipts : f.receipts;
 
       if (f.status === 'missing') {
         fundingBody.push([
-          { content: String(idx + 1), styles: { fillColor: [254, 242, 242], halign: 'center' } },
+          { content: String(idx + 1), styles: { fillColor: WHITE_RGB, halign: 'center' } },
           {
-            content: `${f.name} (${f.code}) — LINK MISSING / UNAVAILABLE`,
-            styles: { fillColor: [254, 242, 242], textColor: [185, 28, 28], fontStyle: 'bold' },
+            content: `${f.name} — LINK MISSING / UNAVAILABLE`,
+            styles: { fillColor: WHITE_RGB, textColor: [185, 28, 28], fontStyle: 'bold' },
           },
-          { content: 'Needs attention', styles: { fillColor: [254, 242, 242], textColor: [185, 28, 28] } },
-          { content: 'Unavailable', styles: { fillColor: [254, 242, 242], halign: 'right', textColor: [185, 28, 28] } },
+          { content: 'Needs attention', styles: { fillColor: WHITE_RGB, textColor: [185, 28, 28] } },
+          { content: 'Unavailable', styles: { fillColor: WHITE_RGB, halign: 'right', textColor: [185, 28, 28], fontStyle: 'bold' } },
         ]);
       } else if (f.status === 'non_admin_excluded') {
         fundingBody.push([
-          { content: String(idx + 1), styles: { fillColor: [255, 251, 235], halign: 'center' } },
+          { content: String(idx + 1), styles: { fillColor: WHITE_RGB, halign: 'center' } },
           {
-            content: `${f.name} (${f.code}) — Excluded (Non-Admin Funding)`,
-            styles: { fillColor: [255, 251, 235], textColor: [146, 64, 14] },
+            content: `${f.name} — Excluded (Non-Admin Funding)`,
+            styles: { fillColor: WHITE_RGB, textColor: [146, 64, 14] },
           },
-          { content: 'Excluded', styles: { fillColor: [255, 251, 235], textColor: [146, 64, 14] } },
-          { content: 'Excluded', styles: { fillColor: [255, 251, 235], halign: 'right', textColor: [146, 64, 14] } },
+          { content: 'Excluded', styles: { fillColor: WHITE_RGB, textColor: [146, 64, 14] } },
+          { content: 'Excluded', styles: { fillColor: WHITE_RGB, halign: 'right', textColor: [146, 64, 14] } },
         ]);
       } else {
         const receiptPreview =
@@ -630,43 +655,43 @@ export async function generateOverallSummaryPDF(
               (receiptList.length > 6 ? `\n+ ${receiptList.length - 6} more receipt(s)` : '')
             : 'No receipts recorded in scope';
         fundingBody.push([
-          { content: String(idx + 1), styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
-          { content: `${f.name}\n[${f.code}]`, styles: { fillColor: bg, fontStyle: 'bold' } },
-          { content: receiptPreview, styles: { fillColor: bg, fontSize: 9.5 } },
+          { content: String(idx + 1), styles: { fillColor: WHITE_RGB, halign: 'center', fontStyle: 'bold' } },
+          { content: f.name, styles: { fillColor: WHITE_RGB, fontStyle: 'bold' } },
+          { content: receiptPreview, styles: { fillColor: WHITE_RGB, fontSize: 9.5 } },
           {
             content: formatNaira(displayAmt),
-            styles: { fillColor: bg, halign: 'right', fontStyle: 'bold', textColor: FUNDS_GREEN_RGB },
+            styles: { fillColor: WHITE_RGB, halign: 'right', fontStyle: 'bold', textColor: FUNDS_GREEN_RGB },
           },
         ]);
       }
     });
   }
 
-  // Merged TOTAL row inside Admin Funds Received Breakdown table
+  // Merged TOTAL row inside DISBURSEMENT RECEIVED table (white background, bold green #00B050)
   fundingBody.push([
     {
       content: 'TOTAL FUNDS RECEIVED',
       colSpan: 3,
       styles: {
-        fillColor: TOTAL_BG_RGB,
+        fillColor: WHITE_RGB,
         fontStyle: 'bold',
         fontSize: 12,
         halign: 'right',
-        textColor: [15, 23, 42],
-        lineColor: [71, 85, 105],
-        lineWidth: { top: 0.6, right: 0.25, bottom: 0.5, left: 0.25 },
+        textColor: FUNDS_GREEN_RGB,
+        lineColor: TOTAL_BORDER_RGB,
+        lineWidth: { top: 0.45, right: 0.25, bottom: 0.35, left: 0.25 },
       },
     },
     {
       content: formatNaira(data.activeFundsReceived),
       styles: {
-        fillColor: TOTAL_BG_RGB,
+        fillColor: WHITE_RGB,
         fontStyle: 'bold',
         fontSize: 12.5,
         halign: 'right',
         textColor: FUNDS_GREEN_RGB,
-        lineColor: [71, 85, 105],
-        lineWidth: { top: 0.6, right: 0.25, bottom: 0.5, left: 0.25 },
+        lineColor: TOTAL_BORDER_RGB,
+        lineWidth: { top: 0.45, right: 0.25, bottom: 0.35, left: 0.25 },
       },
     },
   ]);
@@ -687,19 +712,22 @@ export async function generateOverallSummaryPDF(
     theme: 'grid',
     styles: {
       font: fontName,
-      fontSize: 11,
-      cellPadding: { top: 2.6, bottom: 2.6, left: 3, right: 3 },
-      textColor: [15, 23, 42],
+      fontSize: 10.5,
+      fillColor: WHITE_RGB,
+      cellPadding: { top: 2.3, bottom: 2.3, left: 3, right: 3 },
+      textColor: DARK_TEXT_RGB,
       lineColor: BORDER_RGB,
       lineWidth: 0.25,
       valign: 'middle',
     },
     headStyles: {
       font: fontName,
-      fillColor: NAVY_RGB,
-      textColor: [255, 255, 255],
+      fillColor: WHITE_RGB,
+      textColor: DARK_TEXT_RGB,
       fontStyle: 'bold',
-      fontSize: 12,
+      fontSize: 11.5,
+      lineColor: BORDER_RGB,
+      lineWidth: 0.25,
     },
     columnStyles: {
       0: { cellWidth: 14, halign: 'center' },
@@ -708,15 +736,11 @@ export async function generateOverallSummaryPDF(
       3: { cellWidth: 40, halign: 'right' },
     },
   });
-  currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 7;
+  // Full blank line of visual spacing (~5.2mm clear gap above 12pt cap-height) before TOTAL EXPENDITURE
+  currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 8.4;
 
-  // --- 5. GRAND TOTAL SUMMARY (3 columns: S/N | Sites / Items | Amounts) ---
-  ensureSpace(36);
-  doc.setFont(fontName, 'bold');
-  doc.setFontSize(12);
-  doc.setTextColor(...NAVY_RGB);
-  doc.text('GRAND TOTAL SUMMARY', marginX, currentY);
-  currentY += 3;
+  // --- 6. TOTAL EXPENDITURE (3 columns: S/N | Sites / Items | Amounts) ---
+  drawCenteredSectionTitle('TOTAL EXPENDITURE', 40);
 
   const grandBody: any[] = [];
   if (data.expenditureRows.length === 0) {
@@ -725,7 +749,7 @@ export async function generateOverallSummaryPDF(
         content: 'No expenditure tables linked to this Overall Summary yet.',
         colSpan: 3,
         styles: {
-          fillColor: ROW_EVEN_RGB,
+          fillColor: WHITE_RGB,
           textColor: [100, 116, 139],
           halign: 'center',
           fontSize: 11,
@@ -735,69 +759,60 @@ export async function generateOverallSummaryPDF(
   } else {
     const usePeriod = data.hasDateRange && data.canCalculateReliablePeriodBalance;
     data.expenditureRows.forEach((row, idx) => {
-      const bg = idx % 2 === 0 ? ROW_EVEN_RGB : ROW_ODD_RGB;
       if (row.status === 'missing') {
         grandBody.push([
-          { content: String(idx + 1), styles: { fillColor: [254, 242, 242], halign: 'center', fontStyle: 'bold' } },
+          { content: String(idx + 1), styles: { fillColor: WHITE_RGB, halign: 'center', fontStyle: 'bold' } },
           {
-            content: `${row.name} [${row.sourceTypeLabel} · ${row.code}] — LINK MISSING / NEEDS ATTENTION`,
-            styles: { fillColor: [254, 242, 242], textColor: [185, 28, 28], fontStyle: 'bold' },
+            content: row.name,
+            styles: { fillColor: WHITE_RGB, textColor: [185, 28, 28], fontStyle: 'bold', halign: 'left' },
           },
           {
             content: 'Unavailable',
-            styles: { fillColor: [254, 242, 242], halign: 'right', textColor: [185, 28, 28], fontStyle: 'bold' },
+            styles: { fillColor: WHITE_RGB, halign: 'right', textColor: [185, 28, 28], fontStyle: 'bold' },
           },
         ]);
       } else {
         const displayAmount = usePeriod
           ? (row.periodTotal ?? 0)
           : row.allTimeTotal;
-        const undatedTag =
-          data.hasDateRange && row.dateSupport !== 'dated'
-            ? ' [Undated — full total shown]'
-            : '';
-        const itemLabel =
-          row.sourceType === 'overall_sites_retirement'
-            ? `${row.name}${undatedTag}`
-            : `${row.name} (${row.sourceTypeLabel} · ${row.code})${undatedTag}`;
 
         grandBody.push([
-          { content: String(idx + 1), styles: { fillColor: bg, halign: 'center', fontStyle: 'bold' } },
-          { content: itemLabel, styles: { fillColor: bg, halign: 'left' } },
+          { content: String(idx + 1), styles: { fillColor: WHITE_RGB, halign: 'center', fontStyle: 'bold' } },
+          { content: row.name, styles: { fillColor: WHITE_RGB, halign: 'left', textColor: DARK_TEXT_RGB } },
           {
             content: formatNaira(displayAmount),
-            styles: { fillColor: bg, halign: 'right', fontStyle: 'bold' },
+            styles: { fillColor: WHITE_RGB, halign: 'right', fontStyle: 'bold', textColor: DARK_TEXT_RGB },
           },
         ]);
       }
     });
   }
 
-  // Merged TOTALS row inside the main table (first 2 cells merged, right-aligned TOTALS)
+  // Merged TOTALS row inside the main table (first 2 cells merged, white background, bold red #FF0000)
   grandBody.push([
     {
       content: 'TOTALS',
       colSpan: 2,
       styles: {
-        fillColor: TOTAL_BG_RGB,
+        fillColor: WHITE_RGB,
         fontStyle: 'bold',
-        fontSize: 13.5,
+        fontSize: 13,
         halign: 'right',
-        textColor: [15, 23, 42],
-        lineColor: [71, 85, 105],
-        lineWidth: { top: 0.7, right: 0.25, bottom: 0.6, left: 0.25 },
+        textColor: EXP_RED_RGB,
+        lineColor: TOTAL_BORDER_RGB,
+        lineWidth: { top: 0.45, right: 0.25, bottom: 0.35, left: 0.25 },
       },
     },
     {
       content: formatNaira(data.activeExpenditure),
       styles: {
-        fillColor: TOTAL_BG_RGB,
+        fillColor: WHITE_RGB,
         fontStyle: 'bold',
-        fontSize: 13.5,
+        fontSize: 13,
         halign: 'right',
-        textColor: [15, 23, 42],
-        lineColor: [71, 85, 105],
-        lineWidth: { top: 0.7, right: 0.25, bottom: 0.6, left: 0.25 },
+        textColor: EXP_RED_RGB,
+        lineColor: TOTAL_BORDER_RGB,
+        lineWidth: { top: 0.45, right: 0.25, bottom: 0.35, left: 0.25 },
       },
     },
   ]);
@@ -817,20 +832,23 @@ export async function generateOverallSummaryPDF(
     theme: 'grid',
     styles: {
       font: fontName,
-      fontSize: 12,
-      cellPadding: { top: 3, bottom: 3, left: 3.4, right: 3.4 },
-      textColor: [15, 23, 42],
+      fontSize: 11.5,
+      fillColor: WHITE_RGB,
+      cellPadding: { top: 2.4, bottom: 2.4, left: 3.4, right: 3.4 },
+      textColor: DARK_TEXT_RGB,
       lineColor: BORDER_RGB,
       lineWidth: 0.25,
       valign: 'middle',
     },
     headStyles: {
       font: fontName,
-      fillColor: NAVY_RGB,
-      textColor: [255, 255, 255],
+      fillColor: WHITE_RGB,
+      textColor: DARK_TEXT_RGB,
       fontStyle: 'bold',
-      fontSize: 14,
-      cellPadding: { top: 3.4, bottom: 3.4, left: 3.4, right: 3.4 },
+      fontSize: 12.5,
+      lineColor: BORDER_RGB,
+      lineWidth: 0.25,
+      cellPadding: { top: 2.6, bottom: 2.6, left: 3.4, right: 3.4 },
     },
     columnStyles: {
       0: { cellWidth: 18, halign: 'center' },
@@ -838,39 +856,8 @@ export async function generateOverallSummaryPDF(
       2: { cellWidth: 50, halign: 'right' },
     },
   });
-  currentY = ((doc as any).lastAutoTable?.finalY || currentY) + 12;
 
-  // --- 6. SIGN-OFF / SIGNATURE BLOCK (matching existing myRet convention) ---
-  ensureSpace(34);
-  doc.setFontSize(8);
-  doc.setTextColor(71, 85, 105);
-  doc.setFont(fontName, 'bold');
-  doc.text('PREPARED & SUBMITTED BY (PROJECT MANAGER / ADMIN):', marginX, currentY);
-  doc.text('REVIEWED & APPROVED BY (MANAGEMENT / AUDITOR):', pageWidth / 2 + 6, currentY);
-
-  currentY += 13;
-  doc.setDrawColor(148, 163, 184);
-  doc.setLineWidth(0.3);
-  doc.line(marginX, currentY, pageWidth / 2 - 6, currentY);
-  doc.line(pageWidth / 2 + 6, currentY, pageWidth - marginX, currentY);
-
-  currentY += 5;
-  doc.setFont(fontName, 'normal');
-  doc.setFontSize(7.8);
-  doc.setTextColor(15, 23, 42);
-  doc.text(
-    `Name: ${data.summary.ownerName || 'Admin'} (${data.summary.ownerDesignation || 'Project Manager'})`,
-    marginX,
-    currentY
-  );
-  doc.text('Name / Designation / Stamp:', pageWidth / 2 + 6, currentY);
-
-  currentY += 5;
-  doc.setTextColor(100, 116, 139);
-  doc.text('Sign & Date: ____________________', marginX, currentY);
-  doc.text('Sign & Date: ____________________', pageWidth / 2 + 6, currentY);
-
-  // --- 7. Page Footer & Page Numbering ---
+  // --- 7. Page Footer & Page Numbering (report ends cleanly after TOTAL EXPENDITURE) ---
   const totalPages = doc.getNumberOfPages();
   for (let i = 1; i <= totalPages; i++) {
     doc.setPage(i);
@@ -905,7 +892,9 @@ export async function exportOverallSummaryPDF(
 
 /**
  * Generates an Overall Summary & Executive Summary Word (.docx) document using the
- * exact same PreparedOverallSummaryData and reference Word specification palette & typography.
+ * exact same PreparedOverallSummaryData with crisp white tables, centered headings
+ * kept with their tables, comfortable section spacing, plain-text comment below
+ * Executive Summary, clean table names, and no signatory block.
  */
 export async function generateOverallSummaryDOCX(
   summary: OverallSummary,
@@ -921,6 +910,11 @@ export async function generateOverallSummaryDOCX(
   const contentW = pageWidthTwips - marginTwips * 2; // 10318 twips
   const font = { ascii: 'Calibri', hAnsi: 'Calibri', cs: 'Calibri', eastAsia: 'Calibri' };
   const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+  const whiteShading = {
+    fill: OVERALL_SUMMARY_COLORS.tableBg,
+    type: ShadingType.CLEAR,
+    color: 'auto',
+  } as const;
   const gridBorders = {
     top: { style: BorderStyle.SINGLE, size: 4, color: OVERALL_SUMMARY_COLORS.borderHex },
     bottom: { style: BorderStyle.SINGLE, size: 4, color: OVERALL_SUMMARY_COLORS.borderHex },
@@ -928,11 +922,28 @@ export async function generateOverallSummaryDOCX(
     right: { style: BorderStyle.SINGLE, size: 4, color: OVERALL_SUMMARY_COLORS.borderHex },
   };
   const totalBorders = {
-    top: { style: BorderStyle.SINGLE, size: 12, color: '475569' },
-    bottom: { style: BorderStyle.SINGLE, size: 10, color: '475569' },
+    top: { style: BorderStyle.SINGLE, size: 8, color: OVERALL_SUMMARY_COLORS.totalBorderHex },
+    bottom: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.totalBorderHex },
     left: { style: BorderStyle.SINGLE, size: 4, color: OVERALL_SUMMARY_COLORS.borderHex },
     right: { style: BorderStyle.SINGLE, size: 4, color: OVERALL_SUMMARY_COLORS.borderHex },
   };
+
+  const makeCenteredSectionHeading = (title: string, spaceBeforeTwips = 320) =>
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      keepNext: true,
+      keepLines: true,
+      spacing: { before: spaceBeforeTwips, after: 140 },
+      children: [
+        new TextRun({
+          text: title,
+          font,
+          size: 24, // 12pt bold
+          bold: true,
+          color: '0F172A',
+        }),
+      ],
+    });
 
   // --- 1. Company Header Banner with Logo ---
   const decodedLogo =
@@ -976,7 +987,7 @@ export async function generateOverallSummaryDOCX(
       new TableCell({
         width: { size: logoColW, type: WidthType.DXA },
         verticalAlign: VerticalAlign.CENTER,
-        shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+        shading: { fill: OVERALL_SUMMARY_COLORS.bannerBg, type: ShadingType.CLEAR, color: 'auto' },
         borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
         margins: { top: 120, bottom: 120, left: 120, right: 60 },
         children: [logoParagraph],
@@ -1024,7 +1035,7 @@ export async function generateOverallSummaryDOCX(
     new TableCell({
       width: { size: mainColW, type: WidthType.DXA },
       verticalAlign: VerticalAlign.CENTER,
-      shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+      shading: { fill: OVERALL_SUMMARY_COLORS.bannerBg, type: ShadingType.CLEAR, color: 'auto' },
       borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
       margins: { top: 130, bottom: 130, left: logoParagraph ? 80 : 160, right: 100 },
       children: bannerLines,
@@ -1032,7 +1043,7 @@ export async function generateOverallSummaryDOCX(
     new TableCell({
       width: { size: badgeColW, type: WidthType.DXA },
       verticalAlign: VerticalAlign.CENTER,
-      shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+      shading: { fill: OVERALL_SUMMARY_COLORS.bannerBg, type: ShadingType.CLEAR, color: 'auto' },
       borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
       margins: { top: 110, bottom: 110, left: 60, right: 140 },
       children: [
@@ -1053,10 +1064,10 @@ export async function generateOverallSummaryDOCX(
     columnWidths: logoParagraph ? [logoColW, mainColW, badgeColW] : [mainColW, badgeColW],
     layout: TableLayoutType.FIXED,
     borders: {
-      top: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.tableHeaderBg },
+      top: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.bannerBg },
       bottom: { style: BorderStyle.SINGLE, size: 12, color: 'F59E0B' },
-      left: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.tableHeaderBg },
-      right: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.tableHeaderBg },
+      left: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.bannerBg },
+      right: { style: BorderStyle.SINGLE, size: 6, color: OVERALL_SUMMARY_COLORS.bannerBg },
       insideHorizontal: noBorder,
       insideVertical: noBorder,
     },
@@ -1115,7 +1126,7 @@ export async function generateOverallSummaryDOCX(
     rows: metaTableRows,
   });
 
-  // --- 3. EXECUTIVE SUMMARY Table (Exact Word specification colours & typography) ---
+  // --- 3. EXECUTIVE SUMMARY Table (white backgrounds, thin borders, retained green/red/blue amounts) ---
   const execLabelW = 5800;
   const execValW = contentW - execLabelW;
   const execRows: TableRow[] = [
@@ -1125,37 +1136,37 @@ export async function generateOverallSummaryDOCX(
       children: [
         new TableCell({
           width: { size: execLabelW, type: WidthType.DXA },
-          shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
-          margins: { top: 90, bottom: 90, left: 110, right: 110 },
+          margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
             new Paragraph({
-              children: [new TextRun({ text: 'Item', font, size: 28, bold: true, color: 'FFFFFF' })],
+              children: [new TextRun({ text: 'Item', font, size: 26, bold: true, color: '0F172A' })],
             }),
           ],
         }),
         new TableCell({
           width: { size: execValW, type: WidthType.DXA },
-          shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
-          margins: { top: 90, bottom: 90, left: 110, right: 110 },
+          margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
             new Paragraph({
               alignment: AlignmentType.RIGHT,
-              children: [new TextRun({ text: 'Amount', font, size: 28, bold: true, color: 'FFFFFF' })],
+              children: [new TextRun({ text: 'Amount', font, size: 26, bold: true, color: '0F172A' })],
             }),
           ],
         }),
       ],
     }),
-    // Row 1: Total Funds Received (Label 12pt bold on #EEF2F7, Value 14pt bold #00B050)
+    // Row 1: Total Funds Received (12pt bold label on white, 14pt bold #00B050 value on white)
     new TableRow({
       cantSplit: true,
       children: [
         new TableCell({
           width: { size: execLabelW, type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.execLabelBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
           margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
@@ -1169,7 +1180,7 @@ export async function generateOverallSummaryDOCX(
         new TableCell({
           width: { size: execValW, type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.rowEvenBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
           margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
@@ -1189,14 +1200,14 @@ export async function generateOverallSummaryDOCX(
         }),
       ],
     }),
-    // Row 2: Total Expenditure (Label 12pt bold on #EEF2F7, Value 16pt bold #FF0000)
+    // Row 2: Total Expenditure (12pt bold label on white, 16pt bold #FF0000 value on white)
     new TableRow({
       cantSplit: true,
       children: [
         new TableCell({
           width: { size: execLabelW, type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.execLabelBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
           margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
@@ -1210,7 +1221,7 @@ export async function generateOverallSummaryDOCX(
         new TableCell({
           width: { size: execValW, type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.rowEvenBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
           margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
@@ -1230,14 +1241,14 @@ export async function generateOverallSummaryDOCX(
         }),
       ],
     }),
-    // Row 3: Difference (Balance) (Label 12pt bold on #EEF2F7, Value 16pt bold #0070C0, signed!)
+    // Row 3: Difference (Balance) (12pt bold label on white, 16pt bold #0070C0 signed value on white)
     new TableRow({
       cantSplit: true,
       children: [
         new TableCell({
           width: { size: execLabelW, type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.execLabelBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
           margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
@@ -1251,7 +1262,7 @@ export async function generateOverallSummaryDOCX(
         new TableCell({
           width: { size: execValW, type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.rowEvenBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: gridBorders,
           margins: { top: 95, bottom: 95, left: 110, right: 110 },
           children: [
@@ -1280,7 +1291,148 @@ export async function generateOverallSummaryDOCX(
     rows: execRows,
   });
 
-  // --- 4. Admin Funds Received Breakdown Table ---
+  // --- Optional Period vs Cumulative Table (white backgrounds when active) ---
+  let periodTable: Table | null = null;
+  if (data.hasDateRange) {
+    const pCols = [3318, 2200, 2400, 2400];
+    periodTable = new Table({
+      width: { size: contentW, type: WidthType.DXA },
+      columnWidths: pCols,
+      layout: TableLayoutType.FIXED,
+      rows: [
+        new TableRow({
+          tableHeader: true,
+          cantSplit: true,
+          children: [
+            { label: 'Reporting Basis', align: AlignmentType.LEFT },
+            { label: 'Funds Received', align: AlignmentType.RIGHT },
+            { label: 'Expenditure', align: AlignmentType.RIGHT },
+            { label: 'Balance', align: AlignmentType.RIGHT },
+          ].map(
+            (col, idx) =>
+              new TableCell({
+                width: { size: pCols[idx], type: WidthType.DXA },
+                shading: whiteShading,
+                borders: gridBorders,
+                margins: { top: 75, bottom: 75, left: 90, right: 90 },
+                children: [
+                  new Paragraph({
+                    alignment: col.align,
+                    children: [new TextRun({ text: col.label, font, size: 20, bold: true, color: '0F172A' })],
+                  }),
+                ],
+              })
+          ),
+        }),
+        ...[
+          {
+            basis: 'Period Figures',
+            funds: formatNaira(data.periodFundsReceived),
+            exp:
+              data.periodTotalExpenditure !== null
+                ? formatNaira(data.periodTotalExpenditure)
+                : `${formatNaira(data.periodDatedExpenditure)} (dated only)`,
+            bal:
+              data.periodDifferenceBalance !== null
+                ? formatSignedNaira(data.periodDifferenceBalance)
+                : 'Incomplete (undated sources)',
+          },
+          {
+            basis: 'Cumulative (Up to End Date)',
+            funds: formatNaira(data.cumulativeFundsReceived),
+            exp:
+              data.cumulativeTotalExpenditure !== null
+                ? formatNaira(data.cumulativeTotalExpenditure)
+                : `${formatNaira(data.cumulativeDatedExpenditure)} (dated only)`,
+            bal:
+              data.cumulativeDifferenceBalance !== null
+                ? formatSignedNaira(data.cumulativeDifferenceBalance)
+                : 'Incomplete (undated sources)',
+          },
+        ].map(
+          (row) =>
+            new TableRow({
+              cantSplit: true,
+              children: [
+                new TableCell({
+                  width: { size: pCols[0], type: WidthType.DXA },
+                  shading: whiteShading,
+                  borders: gridBorders,
+                  margins: { top: 75, bottom: 75, left: 90, right: 90 },
+                  children: [
+                    new Paragraph({
+                      children: [new TextRun({ text: row.basis, font, size: 19, bold: true, color: '0F172A' })],
+                    }),
+                  ],
+                }),
+                new TableCell({
+                  width: { size: pCols[1], type: WidthType.DXA },
+                  shading: whiteShading,
+                  borders: gridBorders,
+                  margins: { top: 75, bottom: 75, left: 90, right: 90 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.RIGHT,
+                      children: [
+                        new TextRun({
+                          text: row.funds,
+                          font,
+                          size: 19,
+                          bold: true,
+                          color: OVERALL_SUMMARY_COLORS.fundsReceivedText,
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+                new TableCell({
+                  width: { size: pCols[2], type: WidthType.DXA },
+                  shading: whiteShading,
+                  borders: gridBorders,
+                  margins: { top: 75, bottom: 75, left: 90, right: 90 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.RIGHT,
+                      children: [
+                        new TextRun({
+                          text: row.exp,
+                          font,
+                          size: 19,
+                          bold: true,
+                          color: OVERALL_SUMMARY_COLORS.expenditureText,
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+                new TableCell({
+                  width: { size: pCols[3], type: WidthType.DXA },
+                  shading: whiteShading,
+                  borders: gridBorders,
+                  margins: { top: 75, bottom: 75, left: 90, right: 90 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.RIGHT,
+                      children: [
+                        new TextRun({
+                          text: row.bal,
+                          font,
+                          size: 19,
+                          bold: true,
+                          color: OVERALL_SUMMARY_COLORS.balanceText,
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ],
+            })
+        ),
+      ],
+    });
+  }
+
+  // --- 5. DISBURSEMENT RECEIVED Table (Admin's manually linked Funds Received Breakdowns) ---
   const fndCols = [850, 2900, 4268, 2300];
   const fndRows: TableRow[] = [
     new TableRow({
@@ -1296,14 +1448,14 @@ export async function generateOverallSummaryDOCX(
           new TableCell({
             width: { size: fndCols[idx], type: WidthType.DXA },
             verticalAlign: VerticalAlign.CENTER,
-            shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+            shading: whiteShading,
             borders: gridBorders,
-            margins: { top: 85, bottom: 85, left: 90, right: 90 },
+            margins: { top: 90, bottom: 90, left: 95, right: 95 },
             children: [
               new Paragraph({
                 alignment: col.align,
                 children: [
-                  new TextRun({ text: col.label, font, size: 24, bold: true, color: 'FFFFFF' }),
+                  new TextRun({ text: col.label, font, size: 24, bold: true, color: '0F172A' }),
                 ],
               }),
             ],
@@ -1320,7 +1472,7 @@ export async function generateOverallSummaryDOCX(
           new TableCell({
             columnSpan: 4,
             width: { size: contentW, type: WidthType.DXA },
-            shading: { fill: OVERALL_SUMMARY_COLORS.rowEvenBg, type: ShadingType.CLEAR, color: 'auto' },
+            shading: whiteShading,
             borders: gridBorders,
             margins: { top: 100, bottom: 100, left: 100, right: 100 },
             children: [
@@ -1343,14 +1495,6 @@ export async function generateOverallSummaryDOCX(
   } else {
     const usePeriod = data.hasDateRange && data.canCalculateReliablePeriodBalance;
     data.fundingSources.forEach((f, idx) => {
-      const bg =
-        f.status === 'missing'
-          ? 'FEF2F2'
-          : f.status === 'non_admin_excluded'
-            ? 'FFFBEB'
-            : idx % 2 === 0
-              ? OVERALL_SUMMARY_COLORS.rowEvenBg
-              : OVERALL_SUMMARY_COLORS.rowOddBg;
       const amt = usePeriod ? f.periodTotal : f.allTimeTotal;
       const receiptList = usePeriod ? f.periodReceipts : f.receipts;
 
@@ -1412,9 +1556,9 @@ export async function generateOverallSummaryDOCX(
             new TableCell({
               width: { size: fndCols[0], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
-              margins: { top: 75, bottom: 75, left: 70, right: 70 },
+              margins: { top: 80, bottom: 80, left: 70, right: 70 },
               children: [
                 new Paragraph({
                   alignment: AlignmentType.CENTER,
@@ -1425,18 +1569,19 @@ export async function generateOverallSummaryDOCX(
             new TableCell({
               width: { size: fndCols[1], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
-              margins: { top: 75, bottom: 75, left: 90, right: 90 },
+              margins: { top: 80, bottom: 80, left: 95, right: 95 },
               children: [
                 new Paragraph({
                   children: [
-                    new TextRun({ text: f.name, font, size: 22, bold: true, color: '0F172A' }),
-                  ],
-                }),
-                new Paragraph({
-                  children: [
-                    new TextRun({ text: f.code, font, size: 18, color: '64748B' }),
+                    new TextRun({
+                      text: f.name,
+                      font,
+                      size: 22,
+                      bold: true,
+                      color: f.status === 'missing' ? 'B91C1C' : '0F172A',
+                    }),
                   ],
                 }),
               ],
@@ -1444,17 +1589,17 @@ export async function generateOverallSummaryDOCX(
             new TableCell({
               width: { size: fndCols[2], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
-              margins: { top: 75, bottom: 75, left: 90, right: 90 },
+              margins: { top: 80, bottom: 80, left: 95, right: 95 },
               children: detailParagraphs,
             }),
             new TableCell({
               width: { size: fndCols[3], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
-              margins: { top: 75, bottom: 75, left: 90, right: 90 },
+              margins: { top: 80, bottom: 80, left: 95, right: 95 },
               children: [
                 new Paragraph({
                   alignment: AlignmentType.RIGHT,
@@ -1487,14 +1632,20 @@ export async function generateOverallSummaryDOCX(
           columnSpan: 3,
           width: { size: fndCols[0] + fndCols[1] + fndCols[2], type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.totalRowBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: totalBorders,
-          margins: { top: 90, bottom: 90, left: 90, right: 100 },
+          margins: { top: 95, bottom: 95, left: 95, right: 100 },
           children: [
             new Paragraph({
               alignment: AlignmentType.RIGHT,
               children: [
-                new TextRun({ text: 'TOTAL FUNDS RECEIVED', font, size: 24, bold: true, color: '0F172A' }),
+                new TextRun({
+                  text: 'TOTAL FUNDS RECEIVED',
+                  font,
+                  size: 24,
+                  bold: true,
+                  color: OVERALL_SUMMARY_COLORS.fundsReceivedText, // #00B050
+                }),
               ],
             }),
           ],
@@ -1502,9 +1653,9 @@ export async function generateOverallSummaryDOCX(
         new TableCell({
           width: { size: fndCols[3], type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.totalRowBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: totalBorders,
-          margins: { top: 90, bottom: 90, left: 90, right: 90 },
+          margins: { top: 95, bottom: 95, left: 95, right: 95 },
           children: [
             new Paragraph({
               alignment: AlignmentType.RIGHT,
@@ -1531,7 +1682,7 @@ export async function generateOverallSummaryDOCX(
     rows: fndRows,
   });
 
-  // --- 5. GRAND TOTAL SUMMARY (3 columns: S/N | Sites / Items | Amounts) ---
+  // --- 6. TOTAL EXPENDITURE (3 columns: S/N | Sites / Items | Amounts, clean names, white merged TOTALS row) ---
   const gtsCols = [1000, 6518, 2800];
   const gtsRows: TableRow[] = [
     new TableRow({
@@ -1546,7 +1697,7 @@ export async function generateOverallSummaryDOCX(
           new TableCell({
             width: { size: gtsCols[idx], type: WidthType.DXA },
             verticalAlign: VerticalAlign.CENTER,
-            shading: { fill: OVERALL_SUMMARY_COLORS.tableHeaderBg, type: ShadingType.CLEAR, color: 'auto' },
+            shading: whiteShading,
             borders: gridBorders,
             margins: { top: 95, bottom: 95, left: 100, right: 100 },
             children: [
@@ -1556,9 +1707,9 @@ export async function generateOverallSummaryDOCX(
                   new TextRun({
                     text: col.label,
                     font,
-                    size: 28, // 14pt bold header per spec
+                    size: 26, // 13pt bold header on white
                     bold: true,
-                    color: 'FFFFFF',
+                    color: '0F172A',
                   }),
                 ],
               }),
@@ -1576,7 +1727,7 @@ export async function generateOverallSummaryDOCX(
           new TableCell({
             columnSpan: 3,
             width: { size: contentW, type: WidthType.DXA },
-            shading: { fill: OVERALL_SUMMARY_COLORS.rowEvenBg, type: ShadingType.CLEAR, color: 'auto' },
+            shading: whiteShading,
             borders: gridBorders,
             margins: { top: 100, bottom: 100, left: 100, right: 100 },
             children: [
@@ -1599,24 +1750,7 @@ export async function generateOverallSummaryDOCX(
   } else {
     const usePeriod = data.hasDateRange && data.canCalculateReliablePeriodBalance;
     data.expenditureRows.forEach((row, idx) => {
-      const bg =
-        row.status === 'missing'
-          ? 'FEF2F2'
-          : idx % 2 === 0
-            ? OVERALL_SUMMARY_COLORS.rowEvenBg
-            : OVERALL_SUMMARY_COLORS.rowOddBg;
-
       const displayAmount = usePeriod ? (row.periodTotal ?? 0) : row.allTimeTotal;
-      const undatedTag =
-        data.hasDateRange && row.dateSupport !== 'dated'
-          ? ' [Undated — full total shown]'
-          : '';
-      const label =
-        row.status === 'missing'
-          ? `${row.name} [${row.sourceTypeLabel} · ${row.code}] — LINK MISSING / NEEDS ATTENTION`
-          : row.sourceType === 'overall_sites_retirement'
-            ? `${row.name}${undatedTag}`
-            : `${row.name} (${row.sourceTypeLabel} · ${row.code})${undatedTag}`;
 
       gtsRows.push(
         new TableRow({
@@ -1625,7 +1759,7 @@ export async function generateOverallSummaryDOCX(
             new TableCell({
               width: { size: gtsCols[0], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
               margins: { top: 85, bottom: 85, left: 80, right: 80 },
               children: [
@@ -1640,18 +1774,18 @@ export async function generateOverallSummaryDOCX(
             new TableCell({
               width: { size: gtsCols[1], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
               margins: { top: 85, bottom: 85, left: 100, right: 100 },
               children: [
                 new Paragraph({
                   children: [
                     new TextRun({
-                      text: label,
+                      text: row.name,
                       font,
                       size: 24, // 12pt body
                       bold: row.status === 'missing',
-                      color: row.status === 'missing' ? 'B91C1C' : '1E293B',
+                      color: row.status === 'missing' ? 'B91C1C' : '0F172A',
                     }),
                   ],
                 }),
@@ -1660,7 +1794,7 @@ export async function generateOverallSummaryDOCX(
             new TableCell({
               width: { size: gtsCols[2], type: WidthType.DXA },
               verticalAlign: VerticalAlign.CENTER,
-              shading: { fill: bg, type: ShadingType.CLEAR, color: 'auto' },
+              shading: whiteShading,
               borders: gridBorders,
               margins: { top: 85, bottom: 85, left: 100, right: 100 },
               children: [
@@ -1684,7 +1818,7 @@ export async function generateOverallSummaryDOCX(
     });
   }
 
-  // Merged TOTALS row inside main table (merge first 2 cells -> columnSpan: 2, background #E2E8F0)
+  // Merged TOTALS row inside main table (merge first 2 cells -> columnSpan: 2, white background, bold red #FF0000)
   gtsRows.push(
     new TableRow({
       cantSplit: true,
@@ -1693,14 +1827,20 @@ export async function generateOverallSummaryDOCX(
           columnSpan: 2,
           width: { size: gtsCols[0] + gtsCols[1], type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.totalRowBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: totalBorders,
           margins: { top: 105, bottom: 105, left: 100, right: 110 },
           children: [
             new Paragraph({
               alignment: AlignmentType.RIGHT,
               children: [
-                new TextRun({ text: 'TOTALS', font, size: 28, bold: true, color: '0F172A' }),
+                new TextRun({
+                  text: 'TOTALS',
+                  font,
+                  size: 26,
+                  bold: true,
+                  color: OVERALL_SUMMARY_COLORS.expenditureText, // #FF0000
+                }),
               ],
             }),
           ],
@@ -1708,7 +1848,7 @@ export async function generateOverallSummaryDOCX(
         new TableCell({
           width: { size: gtsCols[2], type: WidthType.DXA },
           verticalAlign: VerticalAlign.CENTER,
-          shading: { fill: OVERALL_SUMMARY_COLORS.totalRowBg, type: ShadingType.CLEAR, color: 'auto' },
+          shading: whiteShading,
           borders: totalBorders,
           margins: { top: 105, bottom: 105, left: 100, right: 100 },
           children: [
@@ -1718,9 +1858,9 @@ export async function generateOverallSummaryDOCX(
                 new TextRun({
                   text: formatNaira(data.activeExpenditure),
                   font,
-                  size: 28,
+                  size: 26,
                   bold: true,
-                  color: '0F172A',
+                  color: OVERALL_SUMMARY_COLORS.expenditureText, // #FF0000
                 }),
               ],
             }),
@@ -1730,175 +1870,58 @@ export async function generateOverallSummaryDOCX(
     })
   );
 
-  const grandTotalTable = new Table({
+  const totalExpenditureTable = new Table({
     width: { size: contentW, type: WidthType.DXA },
     columnWidths: gtsCols,
     layout: TableLayoutType.FIXED,
     rows: gtsRows,
   });
 
-  // --- 6. Executive Summary Comment Box ---
-  const commentTable = new Table({
-    width: { size: contentW, type: WidthType.DXA },
-    columnWidths: [contentW],
-    layout: TableLayoutType.FIXED,
-    rows: [
-      new TableRow({
-        cantSplit: true,
-        children: [
-          new TableCell({
-            width: { size: contentW, type: WidthType.DXA },
-            shading: { fill: OVERALL_SUMMARY_COLORS.execLabelBg, type: ShadingType.CLEAR, color: 'auto' },
-            borders: gridBorders,
-            margins: { top: 100, bottom: 100, left: 120, right: 120 },
-            children: [
-              new Paragraph({
-                spacing: { after: 50 },
-                children: [
-                  new TextRun({
-                    text: 'EXECUTIVE SUMMARY COMMENT',
-                    font,
-                    size: 22,
-                    bold: true,
-                    color: OVERALL_SUMMARY_COLORS.tableHeaderBg,
-                  }),
-                ],
-              }),
-              new Paragraph({
-                children: [
-                  new TextRun({
-                    text: data.summary.comment.trim() || 'No Executive Summary comment entered.',
-                    font,
-                    size: 22,
-                    color: '1E293B',
-                  }),
-                ],
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-
-  // --- 7. Sign-Off Block (matching existing myRet DOCX convention) ---
-  const gapW = 700;
-  const sigColW = Math.floor((contentW - gapW) / 2);
-  const signOffTable = new Table({
-    width: { size: contentW, type: WidthType.DXA },
-    columnWidths: [sigColW, gapW, contentW - sigColW - gapW],
-    layout: TableLayoutType.FIXED,
-    borders: {
-      top: noBorder,
-      bottom: noBorder,
-      left: noBorder,
-      right: noBorder,
-      insideHorizontal: noBorder,
-      insideVertical: noBorder,
-    },
-    rows: [
-      new TableRow({
-        cantSplit: true,
-        children: [
-          new TableCell({
-            width: { size: sigColW, type: WidthType.DXA },
-            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-            children: [
-              new Paragraph({
-                spacing: { after: 420 },
-                border: { bottom: { color: '94A3B8', size: 6, style: BorderStyle.SINGLE, space: 6 } },
-                children: [
-                  new TextRun({
-                    text: 'PREPARED & SUBMITTED BY (PROJECT MANAGER / ADMIN):',
-                    font,
-                    size: 16,
-                    bold: true,
-                    color: '475569',
-                  }),
-                ],
-              }),
-              new Paragraph({
-                spacing: { before: 80, after: 40 },
-                children: [
-                  new TextRun({
-                    text: `Name: ${data.summary.ownerName || 'Admin'} (${data.summary.ownerDesignation || 'Project Manager'})`,
-                    font,
-                    size: 16,
-                    color: '0F172A',
-                  }),
-                ],
-              }),
-              new Paragraph({
-                children: [
-                  new TextRun({ text: 'Sign & Date: ____________________', font, size: 16, color: '64748B' }),
-                ],
-              }),
-            ],
-          }),
-          new TableCell({
-            width: { size: gapW, type: WidthType.DXA },
-            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-            children: [new Paragraph({ children: [] })],
-          }),
-          new TableCell({
-            width: { size: contentW - sigColW - gapW, type: WidthType.DXA },
-            borders: { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder },
-            children: [
-              new Paragraph({
-                spacing: { after: 420 },
-                border: { bottom: { color: '94A3B8', size: 6, style: BorderStyle.SINGLE, space: 6 } },
-                children: [
-                  new TextRun({
-                    text: 'REVIEWED & APPROVED BY (MANAGEMENT / AUDITOR):',
-                    font,
-                    size: 16,
-                    bold: true,
-                    color: '475569',
-                  }),
-                ],
-              }),
-              new Paragraph({
-                spacing: { before: 80, after: 40 },
-                children: [
-                  new TextRun({ text: 'Name / Designation / Stamp:', font, size: 16, color: '0F172A' }),
-                ],
-              }),
-              new Paragraph({
-                children: [
-                  new TextRun({ text: 'Sign & Date: ____________________', font, size: 16, color: '64748B' }),
-                ],
-              }),
-            ],
-          }),
-        ],
-      }),
-    ],
-  });
-
+  // --- Assemble Report in Exact Section Order (no sign-off block) ---
   const bodyChildren: Array<Paragraph | Table> = [
     bannerTable,
-    new Paragraph({ spacing: { after: 140 }, children: [] }),
+    new Paragraph({ spacing: { before: 0, after: 120 }, children: [] }),
     metaTable,
-    new Paragraph({ spacing: { after: 160 }, children: [] }),
-    new Paragraph({
-      spacing: { after: 70 },
-      children: [
-        new TextRun({
-          text: `EXECUTIVE SUMMARY  (${data.activeScopeLabel})`,
-          font,
-          size: 24,
-          bold: true,
-          color: OVERALL_SUMMARY_COLORS.tableHeaderBg,
-        }),
-      ],
-    }),
+    makeCenteredSectionHeading('EXECUTIVE SUMMARY', 320),
     execTable,
   ];
+
+  // Admin's comment as italic blue (#0070C0) plain text immediately below the Executive Summary table (omitted when blank)
+  const trimmedComment = (data.summary.comment || '').trim();
+  if (trimmedComment) {
+    const commentParagraphLines = trimmedComment.split(/\r?\n/);
+    commentParagraphLines.forEach((line, idx) => {
+      bodyChildren.push(
+        new Paragraph({
+          spacing: {
+            before: idx === 0 ? 140 : 40,
+            after: idx === commentParagraphLines.length - 1 ? 0 : 40,
+          },
+          children: [
+            new TextRun({
+              text: line,
+              font,
+              size: 22, // 11pt normal body-text size
+              italics: true,
+              color: OVERALL_SUMMARY_COLORS.balanceText, // #0070C0
+            }),
+          ],
+        })
+      );
+    });
+  }
+
+  if (periodTable) {
+    bodyChildren.push(
+      new Paragraph({ spacing: { before: 120, after: 60 }, children: [] }),
+      periodTable
+    );
+  }
 
   if (data.dateLimitationNotice) {
     bodyChildren.push(
       new Paragraph({
-        spacing: { before: 120, after: 80 },
+        spacing: { before: 160, after: 60 },
         shading: { fill: 'FFFBEB', type: ShadingType.CLEAR, color: 'auto' },
         children: [
           new TextRun({ text: 'DATE FILTER NOTE: ', font, size: 18, bold: true, color: '92400E' }),
@@ -1911,7 +1934,7 @@ export async function generateOverallSummaryDOCX(
   if (data.missingExpenditureCount > 0 || data.missingFundingCount > 0) {
     bodyChildren.push(
       new Paragraph({
-        spacing: { before: 100, after: 80 },
+        spacing: { before: 140, after: 60 },
         shading: { fill: 'FEF2F2', type: ShadingType.CLEAR, color: 'auto' },
         children: [
           new TextRun({
@@ -1926,39 +1949,12 @@ export async function generateOverallSummaryDOCX(
     );
   }
 
+  // One full normal body-text line (~16pt / 320 twips) of clean spacing before each next centered heading
   bodyChildren.push(
-    new Paragraph({ spacing: { after: 140 }, children: [] }),
-    commentTable,
-    new Paragraph({ spacing: { after: 180 }, children: [] }),
-    new Paragraph({
-      spacing: { after: 70 },
-      children: [
-        new TextRun({
-          text: 'ADMIN FUNDS RECEIVED BREAKDOWN',
-          font,
-          size: 24,
-          bold: true,
-          color: OVERALL_SUMMARY_COLORS.tableHeaderBg,
-        }),
-      ],
-    }),
+    makeCenteredSectionHeading('DISBURSEMENT RECEIVED', 320),
     fundingTable,
-    new Paragraph({ spacing: { after: 180 }, children: [] }),
-    new Paragraph({
-      spacing: { after: 70 },
-      children: [
-        new TextRun({
-          text: 'GRAND TOTAL SUMMARY',
-          font,
-          size: 24,
-          bold: true,
-          color: OVERALL_SUMMARY_COLORS.tableHeaderBg,
-        }),
-      ],
-    }),
-    grandTotalTable,
-    new Paragraph({ spacing: { after: 260 }, children: [] }),
-    signOffTable
+    makeCenteredSectionHeading('TOTAL EXPENDITURE', 320),
+    totalExpenditureTable
   );
 
   const doc = new Document({

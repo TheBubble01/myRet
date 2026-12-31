@@ -307,7 +307,7 @@ export const OverallSummaryModal: React.FC<OverallSummaryModalProps> = ({
         )}
 
         {/* Body Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-9">
           {feedback && (
             <div
               className={`flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-medium ${
@@ -358,334 +358,348 @@ export const OverallSummaryModal: React.FC<OverallSummaryModalProps> = ({
             </div>
           )}
 
-          {/* 2. EXECUTIVE SUMMARY (Word spec colours: #EEF2F7, #00B050, #FF0000, #0070C0) */}
-          <section className="space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                Executive Summary
-              </h3>
-              <button
-                type="button"
-                onClick={handleOpenComment}
-                className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 transition"
-              >
-                <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
-                <span>Edit Comment</span>
-              </button>
-            </div>
+          {/* Clean Report Surface Container */}
+          <div className="rounded-2xl bg-white text-slate-900 border border-slate-200 p-4 sm:p-8 space-y-7 shadow-sm">
+            {/* 2. EXECUTIVE SUMMARY */}
+            <section className="space-y-3">
+              <div className="relative flex flex-col sm:flex-row items-center justify-center gap-2">
+                <h3 className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-slate-900 text-center">
+                  EXECUTIVE SUMMARY
+                </h3>
+                <button
+                  type="button"
+                  onClick={handleOpenComment}
+                  className="sm:absolute sm:right-0 px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 transition"
+                >
+                  <MessageSquare className="w-3.5 h-3.5 text-sky-600" />
+                  <span>Edit Comment</span>
+                </button>
+              </div>
 
-            <div className="rounded-xl overflow-hidden border border-slate-300 shadow-sm overflow-x-auto bg-white">
-              <table className="w-full min-w-[420px] border-collapse text-left">
-                <thead>
-                  <tr className="bg-[#1B365D] text-white">
-                    <th className="px-4 py-3 text-sm font-bold border-b border-slate-300">
-                      Item
-                    </th>
-                    <th className="px-4 py-3 text-sm font-bold text-right border-b border-slate-300">
-                      Amount
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-b border-slate-200">
-                    <td className="px-4 py-3 text-sm font-bold text-slate-900 bg-[#EEF2F7] w-3/5">
-                      Total Funds Received
-                    </td>
-                    <td className="px-4 py-3 text-base font-extrabold text-right text-[#00B050] bg-white">
-                      {formatNaira(prepared.activeFundsReceived)}
-                    </td>
-                  </tr>
-                  <tr className="border-b border-slate-200">
-                    <td className="px-4 py-3 text-sm font-bold text-slate-900 bg-[#EEF2F7]">
-                      Total Expenditure
-                    </td>
-                    <td className="px-4 py-3 text-lg font-extrabold text-right text-[#FF0000] bg-white">
-                      {formatNaira(prepared.activeExpenditure)}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-3 text-sm font-bold text-slate-900 bg-[#EEF2F7]">
-                      Difference (Balance)
-                    </td>
-                    <td className="px-4 py-3 text-lg font-extrabold text-right text-[#0070C0] bg-white">
-                      {formatSignedNaira(prepared.activeDifferenceBalance)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            {/* Period vs Cumulative Breakdown when Date Range is Active */}
-            {prepared.hasDateRange && (
-              <div className="rounded-xl overflow-hidden border border-slate-700/80 bg-slate-950/60 overflow-x-auto">
-                <table className="w-full min-w-[520px] text-xs border-collapse">
+              <div className="overflow-x-auto bg-white">
+                <table className="w-full min-w-[360px] border-collapse text-left bg-white border border-slate-300">
                   <thead>
-                    <tr className="bg-slate-800/90 text-slate-200">
-                      <th className="px-3.5 py-2 text-left font-bold">Reporting Basis</th>
-                      <th className="px-3.5 py-2 text-right font-bold">Funds Received</th>
-                      <th className="px-3.5 py-2 text-right font-bold">Expenditure</th>
-                      <th className="px-3.5 py-2 text-right font-bold">Difference (Balance)</th>
+                    <tr className="bg-white text-slate-900">
+                      <th className="px-4 py-3 text-sm font-bold border border-slate-300 bg-white">
+                        Item
+                      </th>
+                      <th className="px-4 py-3 text-sm font-bold text-right border border-slate-300 bg-white">
+                        Amount
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
-                    <tr>
-                      <td className="px-3.5 py-2 font-semibold text-slate-200">
-                        Period ({prepared.periodLabel})
+                  <tbody>
+                    <tr className="bg-white">
+                      <td className="px-4 py-3 text-sm font-semibold text-slate-900 bg-white border border-slate-300 w-3/5">
+                        Total Funds Received
                       </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-emerald-400">
-                        {formatNaira(prepared.periodFundsReceived)}
-                      </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-rose-400">
-                        {prepared.periodTotalExpenditure !== null
-                          ? formatNaira(prepared.periodTotalExpenditure)
-                          : `${formatNaira(prepared.periodDatedExpenditure)} (dated only)`}
-                      </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-sky-400">
-                        {prepared.periodDifferenceBalance !== null
-                          ? formatSignedNaira(prepared.periodDifferenceBalance)
-                          : 'Incomplete (undated sources)'}
+                      <td className="px-4 py-3 text-base font-extrabold text-right text-[#00B050] bg-white border border-slate-300">
+                        {formatNaira(prepared.activeFundsReceived)}
                       </td>
                     </tr>
-                    <tr>
-                      <td className="px-3.5 py-2 font-semibold text-slate-200">
-                        Cumulative (Up to End Date)
+                    <tr className="bg-white">
+                      <td className="px-4 py-3 text-sm font-semibold text-slate-900 bg-white border border-slate-300">
+                        Total Expenditure
                       </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-emerald-400">
-                        {formatNaira(prepared.cumulativeFundsReceived)}
+                      <td className="px-4 py-3 text-lg font-extrabold text-right text-[#FF0000] bg-white border border-slate-300">
+                        {formatNaira(prepared.activeExpenditure)}
                       </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-rose-400">
-                        {prepared.cumulativeTotalExpenditure !== null
-                          ? formatNaira(prepared.cumulativeTotalExpenditure)
-                          : `${formatNaira(prepared.cumulativeDatedExpenditure)} (dated only)`}
+                    </tr>
+                    <tr className="bg-white">
+                      <td className="px-4 py-3 text-sm font-semibold text-slate-900 bg-white border border-slate-300">
+                        Difference (Balance)
                       </td>
-                      <td className="px-3.5 py-2 text-right font-bold text-sky-400">
-                        {prepared.cumulativeDifferenceBalance !== null
-                          ? formatSignedNaira(prepared.cumulativeDifferenceBalance)
-                          : 'Incomplete (undated sources)'}
+                      <td className="px-4 py-3 text-lg font-extrabold text-right text-[#0070C0] bg-white border border-slate-300">
+                        {formatSignedNaira(prepared.activeDifferenceBalance)}
                       </td>
                     </tr>
                   </tbody>
                 </table>
               </div>
-            )}
 
-            {/* Executive Summary Comment Box */}
-            <div className="rounded-xl bg-slate-950/70 border border-slate-800 p-3.5">
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Executive Summary Comment
-                </span>
+              {/* Admin's comment as italic blue plain text immediately below the Executive Summary table */}
+              {comment.trim() ? (
+                <p className="pt-1 text-sm italic text-[#0070C0] bg-white whitespace-pre-wrap leading-relaxed">
+                  {comment.trim()}
+                </p>
+              ) : (
+                <p className="pt-1 text-xs text-slate-400 bg-white">
+                  No comment entered. Use &ldquo;Edit Comment&rdquo; to add remarks (omitted from exports when blank).
+                </p>
+              )}
+
+              {/* Period vs Cumulative Breakdown when Date Range is Active */}
+              {prepared.hasDateRange && (
+                <div className="pt-2 overflow-x-auto bg-white">
+                  <table className="w-full min-w-[480px] text-xs border-collapse bg-white border border-slate-300">
+                    <thead>
+                      <tr className="bg-white text-slate-900">
+                        <th className="px-3.5 py-2.5 text-left font-bold border border-slate-300 bg-white">
+                          Reporting Basis
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-bold border border-slate-300 bg-white">
+                          Funds Received
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-bold border border-slate-300 bg-white">
+                          Expenditure
+                        </th>
+                        <th className="px-3.5 py-2.5 text-right font-bold border border-slate-300 bg-white">
+                          Difference (Balance)
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="bg-white">
+                        <td className="px-3.5 py-2.5 font-semibold text-slate-900 border border-slate-300 bg-white">
+                          Period ({prepared.periodLabel})
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-[#00B050] border border-slate-300 bg-white">
+                          {formatNaira(prepared.periodFundsReceived)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-[#FF0000] border border-slate-300 bg-white">
+                          {prepared.periodTotalExpenditure !== null
+                            ? formatNaira(prepared.periodTotalExpenditure)
+                            : `${formatNaira(prepared.periodDatedExpenditure)} (dated only)`}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-[#0070C0] border border-slate-300 bg-white">
+                          {prepared.periodDifferenceBalance !== null
+                            ? formatSignedNaira(prepared.periodDifferenceBalance)
+                            : 'Incomplete (undated sources)'}
+                        </td>
+                      </tr>
+                      <tr className="bg-white">
+                        <td className="px-3.5 py-2.5 font-semibold text-slate-900 border border-slate-300 bg-white">
+                          Cumulative (Up to End Date)
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-[#00B050] border border-slate-300 bg-white">
+                          {formatNaira(prepared.cumulativeFundsReceived)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-[#FF0000] border border-slate-300 bg-white">
+                          {prepared.cumulativeTotalExpenditure !== null
+                            ? formatNaira(prepared.cumulativeTotalExpenditure)
+                            : `${formatNaira(prepared.cumulativeDatedExpenditure)} (dated only)`}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-bold text-[#0070C0] border border-slate-300 bg-white">
+                          {prepared.cumulativeDifferenceBalance !== null
+                            ? formatSignedNaira(prepared.cumulativeDifferenceBalance)
+                            : 'Incomplete (undated sources)'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* 3. DISBURSEMENT RECEIVED (Admin's manually linked company Funds Received Breakdowns) */}
+            <section className="space-y-3">
+              <div className="relative flex flex-col sm:flex-row items-center justify-center gap-2">
+                <h3 className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-slate-900 text-center">
+                  DISBURSEMENT RECEIVED
+                </h3>
                 <button
                   type="button"
-                  onClick={handleOpenComment}
-                  className="text-[11px] font-semibold text-sky-400 hover:text-sky-300"
+                  onClick={() => setShowLinkFundingModal(true)}
+                  className="sm:absolute sm:right-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
                 >
-                  {comment.trim() ? 'Edit' : 'Add Comment'}
+                  <Wallet className="w-3.5 h-3.5" />
+                  <span>Link Funding</span>
                 </button>
               </div>
-              <p className="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
-                {comment.trim() || 'No comment added yet. Click "Edit Comment" to add executive notes.'}
-              </p>
-            </div>
-          </section>
 
-          {/* 3. LINKED FUNDING */}
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                  Linked Admin Funding ({prepared.fundingSources.length})
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Only Admin company Funds Received Breakdowns linked here count toward Total Funds Received.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowLinkFundingModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
-              >
-                <Wallet className="w-3.5 h-3.5" />
-                <span>Link Funding</span>
-              </button>
-            </div>
-
-            {prepared.fundingSources.length === 0 ? (
-              <div className="p-4 rounded-xl border border-dashed border-slate-800 text-center text-xs text-slate-400">
-                No Admin Funds Received Breakdowns linked yet. Click <strong>Link Funding</strong> to select one or more.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {prepared.fundingSources.map((f) => {
-                  const amt = usePeriodForRows ? f.periodTotal : f.allTimeTotal;
-                  return (
-                    <div
-                      key={f.fundingId}
-                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-xl border ${
-                        f.status === 'missing'
-                          ? 'bg-rose-950/30 border-rose-700/50'
-                          : 'bg-slate-950/60 border-slate-800'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-xs font-bold text-white">{f.name}</span>
-                          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                            {f.code}
-                          </span>
-                          {f.status === 'missing' && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                              Missing Source — Needs Attention
-                            </span>
-                          )}
-                          {f.status === 'non_admin_excluded' && (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                              Excluded (Site Funding)
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-0.5">
-                          {f.status === 'resolved'
-                            ? `${f.receipts.length} receipt(s) recorded`
-                            : 'Original funding breakdown is unavailable'}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-3 self-end sm:self-center">
-                        <span className="text-xs font-extrabold text-emerald-400">
-                          {f.status === 'resolved' ? formatNaira(amt) : 'Unavailable'}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveFundingLink(f.fundingId)}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/80 border border-slate-700 hover:border-rose-700/60 text-slate-300 hover:text-rose-200 text-[11px] font-semibold inline-flex items-center gap-1 transition"
-                          title="Remove link only (preserves original funding breakdown)"
+              <div className="overflow-x-auto bg-white">
+                <table className="w-full min-w-[520px] border-collapse text-left bg-white border border-slate-300">
+                  <thead>
+                    <tr className="bg-white text-slate-900">
+                      <th className="px-3 py-3 text-sm font-bold text-center w-14 border border-slate-300 bg-white">
+                        S/N
+                      </th>
+                      <th className="px-4 py-3 text-sm font-bold border border-slate-300 bg-white">
+                        Funding Breakdown
+                      </th>
+                      <th className="px-4 py-3 text-sm font-bold border border-slate-300 bg-white">
+                        Receipts Detail
+                      </th>
+                      <th className="px-4 py-3 text-sm font-bold text-right w-40 border border-slate-300 bg-white">
+                        Amount
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {prepared.fundingSources.length === 0 ? (
+                      <tr className="bg-white">
+                        <td
+                          colSpan={4}
+                          className="px-4 py-6 text-center text-xs text-slate-500 bg-white border border-slate-300"
                         >
-                          <Unlink className="w-3 h-3" />
-                          <span>Remove Link</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* 4. GRAND TOTAL SUMMARY (3 columns: S/N | Sites / Items | Amounts, merged TOTALS row) */}
-          <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                  GRAND TOTAL SUMMARY
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Uses the exact calculated totals from linked Overall Sites Retirement, Artisan, Central Expenditure, and Supply tables.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowLinkTablesModal(true)}
-                className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Link Tables</span>
-              </button>
-            </div>
-
-            <div className="rounded-xl overflow-hidden border border-slate-300 shadow-sm overflow-x-auto bg-white">
-              <table className="w-full min-w-[460px] border-collapse text-left">
-                <thead>
-                  <tr className="bg-[#1B365D] text-white">
-                    <th className="px-3 py-3 text-sm font-bold text-center w-16 border-b border-slate-300">
-                      S/N
-                    </th>
-                    <th className="px-4 py-3 text-sm font-bold border-b border-slate-300">
-                      Sites / Items
-                    </th>
-                    <th className="px-4 py-3 text-sm font-bold text-right w-44 border-b border-slate-300">
-                      Amounts
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {prepared.expenditureRows.length === 0 ? (
-                    <tr>
+                          No Admin Funds Received Breakdowns linked yet. Click <strong>Link Funding</strong> to select one or more.
+                        </td>
+                      </tr>
+                    ) : (
+                      prepared.fundingSources.map((f, idx) => {
+                        const amt = usePeriodForRows ? f.periodTotal : f.allTimeTotal;
+                        const receiptList = usePeriodForRows ? f.periodReceipts : f.receipts;
+                        return (
+                          <tr key={f.fundingId} className="bg-white">
+                            <td className="px-3 py-3 text-sm font-semibold text-slate-900 text-center border border-slate-300 bg-white">
+                              {idx + 1}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-slate-900 border border-slate-300 bg-white">
+                              <div className="font-semibold text-slate-900">{f.name}</div>
+                              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                                {f.status === 'missing' && (
+                                  <span className="text-[11px] font-bold text-rose-700">
+                                    Missing Source — Needs Attention
+                                  </span>
+                                )}
+                                {f.status === 'non_admin_excluded' && (
+                                  <span className="text-[11px] font-bold text-amber-700">
+                                    Excluded (Site Funding)
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveFundingLink(f.fundingId)}
+                                  className="text-[11px] font-semibold text-slate-500 hover:text-rose-700 inline-flex items-center gap-1 transition"
+                                  title="Remove link only (preserves original funding breakdown)"
+                                >
+                                  <Unlink className="w-3 h-3" />
+                                  <span>Remove Link</span>
+                                </button>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 text-xs text-slate-700 border border-slate-300 bg-white">
+                              {f.status === 'resolved'
+                                ? receiptList.length > 0
+                                  ? `${receiptList.length} receipt(s) recorded`
+                                  : 'No receipts in selected scope'
+                                : 'Original funding breakdown is unavailable'}
+                            </td>
+                            <td className="px-4 py-3 text-sm font-bold text-right border border-slate-300 bg-white">
+                              {f.status === 'resolved' ? (
+                                <span className="text-[#00B050]">{formatNaira(amt)}</span>
+                              ) : (
+                                <span className="text-rose-700">Unavailable</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                    <tr className="bg-white">
                       <td
                         colSpan={3}
-                        className="px-4 py-6 text-center text-xs text-slate-500 bg-white border-b border-slate-200"
+                        className="px-4 py-3 text-sm font-extrabold text-right text-[#00B050] uppercase tracking-wide border border-slate-300 border-t-slate-500 bg-white"
                       >
-                        No expenditure tables linked yet. Click <strong>Link Tables</strong> to select sources.
+                        TOTAL FUNDS RECEIVED
+                      </td>
+                      <td className="px-4 py-3 text-sm font-extrabold text-right text-[#00B050] border border-slate-300 border-t-slate-500 bg-white">
+                        {formatNaira(prepared.activeFundsReceived)}
                       </td>
                     </tr>
-                  ) : (
-                    prepared.expenditureRows.map((row, idx) => {
-                      const rowBg =
-                        row.status === 'missing'
-                          ? 'bg-rose-50'
-                          : idx % 2 === 0
-                            ? 'bg-white'
-                            : 'bg-[#F8FAFC]';
-                      const displayAmount = usePeriodForRows
-                        ? (row.periodTotal ?? 0)
-                        : row.allTimeTotal;
-                      return (
-                        <tr key={row.key} className={`${rowBg} border-b border-slate-200`}>
-                          <td className="px-3 py-2.5 text-sm font-bold text-slate-900 text-center">
-                            {idx + 1}
-                          </td>
-                          <td className="px-4 py-2.5 text-sm text-slate-900">
-                            <span className="font-semibold">{row.name}</span>
-                            <span className="ml-2 text-xs text-slate-500">
-                              ({row.sourceTypeLabel} &middot; {row.code})
-                            </span>
-                            {row.status === 'missing' && (
-                              <span className="ml-2 inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">
-                                Missing — Needs Attention
-                              </span>
-                            )}
-                            {prepared.hasDateRange &&
-                              row.status === 'resolved' &&
-                              row.dateSupport !== 'dated' && (
-                                <span className="ml-2 inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                                  Undated
-                                </span>
-                              )}
-                          </td>
-                          <td className="px-4 py-2.5 text-sm font-bold text-right text-slate-900">
-                            {row.status === 'resolved' ? (
-                              formatNaira(displayAmount)
-                            ) : (
-                              <span className="text-rose-700">Unavailable</span>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                  {/* Merged TOTALS row inside main table (merge first 2 cells) */}
-                  <tr className="bg-[#E2E8F0] border-t-2 border-slate-500">
-                    <td
-                      colSpan={2}
-                      className="px-4 py-3 text-sm font-black text-right text-slate-900 uppercase tracking-wide"
-                    >
-                      TOTALS
-                    </td>
-                    <td className="px-4 py-3 text-base font-black text-right text-slate-900">
-                      {formatNaira(prepared.activeExpenditure)}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
-          {/* 5. LINKED EXPENDITURE TABLES MANAGEMENT */}
+            {/* 4. TOTAL EXPENDITURE (3 columns: S/N | Sites / Items | Amounts, merged TOTALS row) */}
+            <section className="space-y-3">
+              <div className="relative flex flex-col sm:flex-row items-center justify-center gap-2">
+                <h3 className="text-sm sm:text-base font-extrabold uppercase tracking-wider text-slate-900 text-center">
+                  TOTAL EXPENDITURE
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowLinkTablesModal(true)}
+                  className="sm:absolute sm:right-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span>Link Tables</span>
+                </button>
+              </div>
+
+              <div className="overflow-x-auto bg-white">
+                <table className="w-full min-w-[420px] border-collapse text-left bg-white border border-slate-300">
+                  <thead>
+                    <tr className="bg-white text-slate-900">
+                      <th className="px-3 py-3 text-sm font-bold text-center w-16 border border-slate-300 bg-white">
+                        S/N
+                      </th>
+                      <th className="px-4 py-3 text-sm font-bold border border-slate-300 bg-white">
+                        Sites / Items
+                      </th>
+                      <th className="px-4 py-3 text-sm font-bold text-right w-44 border border-slate-300 bg-white">
+                        Amounts
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {prepared.expenditureRows.length === 0 ? (
+                      <tr className="bg-white">
+                        <td
+                          colSpan={3}
+                          className="px-4 py-6 text-center text-xs text-slate-500 bg-white border border-slate-300"
+                        >
+                          No expenditure tables linked yet. Click <strong>Link Tables</strong> to select sources.
+                        </td>
+                      </tr>
+                    ) : (
+                      prepared.expenditureRows.map((row, idx) => {
+                        const displayAmount = usePeriodForRows
+                          ? (row.periodTotal ?? 0)
+                          : row.allTimeTotal;
+                        return (
+                          <tr key={row.key} className="bg-white">
+                            <td className="px-3 py-3 text-sm font-semibold text-slate-900 text-center border border-slate-300 bg-white">
+                              {idx + 1}
+                            </td>
+                            <td className="px-4 py-3 text-sm text-slate-900 border border-slate-300 bg-white">
+                              <span
+                                className={
+                                  row.status === 'missing'
+                                    ? 'font-semibold text-rose-700'
+                                    : 'font-normal text-slate-900'
+                                }
+                              >
+                                {row.name}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 text-sm font-semibold text-right text-slate-900 border border-slate-300 bg-white">
+                              {row.status === 'resolved' ? (
+                                formatNaira(displayAmount)
+                              ) : (
+                                <span className="text-rose-700 font-bold">Unavailable</span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                    {/* Merged TOTALS row inside main table (merge first 2 cells) */}
+                    <tr className="bg-white">
+                      <td
+                        colSpan={2}
+                        className="px-4 py-3 text-sm font-extrabold text-right text-[#FF0000] uppercase tracking-wide border border-slate-300 border-t-slate-500 bg-white"
+                      >
+                        TOTALS
+                      </td>
+                      <td className="px-4 py-3 text-base font-extrabold text-right text-[#FF0000] border border-slate-300 border-t-slate-500 bg-white">
+                        {formatNaira(prepared.activeExpenditure)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          {/* Linked Expenditure Tables Management (source codes, types, and safe Remove Link) */}
           <section className="space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
                 Linked Expenditure Tables ({prepared.expenditureRows.length})
               </h3>
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-slate-400">
                 Removing a link never deletes the original table.
               </span>
             </div>
@@ -714,6 +728,11 @@ export const OverallSummaryModal: React.FC<OverallSummaryModalProps> = ({
                         <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-800/90 text-sky-300 border border-slate-700">
                           {row.sourceTypeLabel}
                         </span>
+                        {row.status === 'missing' && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                            Missing — Needs Attention
+                          </span>
+                        )}
                         {row.dateSupport !== 'dated' && row.status === 'resolved' && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
                             Undated Source
@@ -823,7 +842,7 @@ export const OverallSummaryModal: React.FC<OverallSummaryModalProps> = ({
         <div className="fixed inset-0 z-[70] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-white">Edit Executive Summary Comment</h3>
+              <h3 className="text-sm font-bold text-white">Edit Comment</h3>
               <button
                 type="button"
                 onClick={() => setShowCommentModal(false)}

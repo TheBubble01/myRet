@@ -25,17 +25,21 @@ import { getHardcoreTableTotal, normalizeHardcoreColumns } from './hardcoreCalcu
 import { getOverallSitesRetirementTotal } from './overallSitesCalculations';
 import { formatDisplayDate } from './reportData';
 
-// Reference Word specification colours for Stage 6 Executive Summary & Grand Total Summary
+// Stage 6 presentation palette: crisp white table surfaces with thin borders and Executive Summary monetary accents
 export const OVERALL_SUMMARY_COLORS = {
-  execLabelBg: 'EEF2F7',
+  bannerBg: '1B365D',
+  headingText: '1B365D',
+  tableBg: 'FFFFFF',
+  execLabelBg: 'FFFFFF',
   fundsReceivedText: '00B050',
   expenditureText: 'FF0000',
   balanceText: '0070C0',
-  tableHeaderBg: '1B365D',
+  tableHeaderBg: 'FFFFFF',
   rowEvenBg: 'FFFFFF',
-  rowOddBg: 'F8FAFC',
-  totalRowBg: 'E2E8F0',
+  rowOddBg: 'FFFFFF',
+  totalRowBg: 'FFFFFF',
   borderHex: 'CBD5E1',
+  totalBorderHex: '64748B',
 } as const;
 
 export const EXPENDITURE_SOURCE_TYPE_LABELS: Record<OverallSummaryExpenditureSourceType, string> = {
