@@ -28,6 +28,10 @@ import {
   HardcoreEntry,
   HardcoreSummary,
   HardcoreTable,
+  OverallSitesCategory,
+  OverallSitesRetirementSummary,
+  OverallSitesRetirementTable,
+  OverallSitesSiteEntry,
 } from '../types';
 import { DEMO_USER, createDemoRetirement, createConnectedDemoRetirement } from './demoData';
 import { generateUUID } from './codeGenerator';
@@ -54,6 +58,10 @@ import {
   normalizeHardcoreColumns,
   roundQuantity,
 } from './hardcoreCalculations';
+import {
+  calculateOverallSitesRetirementSummary,
+  generateOverallSitesCode,
+} from './overallSitesCalculations';
 
 type SyncTrigger = (type: SyncOperationType, entityId: string, payload: any, retirementId?: string) => void;
 let globalSyncTrigger: SyncTrigger | null = null;
@@ -124,6 +132,7 @@ const STORAGE_KEYS = {
   ARTISAN_TABLES: 'myret_artisan_tables',
   CENTRAL_EXPENDITURE: 'myret_central_expenditure_tables',
   HARDCORE_TABLES: 'myret_hardcore_tables',
+  OVERALL_SITES_RETIREMENT: 'myret_overall_sites_retirement_tables',
 };
 
 export const DEFAULT_COMPANY_HEADER_CONFIG: CompanyHeaderConfig = {
@@ -2299,6 +2308,131 @@ class StorageService {
     return calculateHardcoreSummary(table);
   }
 
+  // --- Stage 5: Overall Sites Retirement (Admin-only, independent manual entries) ---
+  private normalizeOverallSitesRetirementTable(
+    raw: Partial<OverallSitesRetirementTable>
+  ): OverallSitesRetirementTable {
+    const now = new Date().toISOString();
+    const sites: OverallSitesSiteEntry[] = Array.isArray(raw.sites)
+      ? raw.sites.map((site, sIdx) => {
+          const categories: OverallSitesCategory[] = Array.isArray(site?.categories)
+            ? site.categories.map((cat) => {
+                const rawSub = Number(cat?.subtotal);
+                const subtotal = Number.isFinite(rawSub) && rawSub >= 0 ? roundMoney(rawSub) : 0;
+                return {
+                  id: cat?.id || generateUUID(),
+                  name: String(cat?.name ?? '').trim(),
+                  subtotal,
+                  createdAt: cat?.createdAt || now,
+                  updatedAt: cat?.updatedAt || now,
+                };
+              })
+            : [];
+          return {
+            id: site?.id || generateUUID(),
+            siteName: String(site?.siteName ?? '').trim() || `Site ${sIdx + 1}`,
+            categories,
+            createdAt: site?.createdAt || now,
+            updatedAt: site?.updatedAt || now,
+          };
+        })
+      : [];
+
+    return {
+      id: raw.id || generateUUID(),
+      code: raw.code || generateOverallSitesCode(),
+      name: String(raw.name || 'Overall Sites Retirement').trim() || 'Overall Sites Retirement',
+      sites,
+      ownerId: raw.ownerId || '',
+      ownerName: raw.ownerName || '',
+      ownerDesignation: raw.ownerDesignation || '',
+      ownerEmail: raw.ownerEmail || '',
+      createdAt: raw.createdAt || now,
+      updatedAt: raw.updatedAt || now,
+      isDemo: raw.isDemo,
+      hasSyncedToCloud: raw.hasSyncedToCloud,
+      syncStatus: raw.syncStatus === 'synced' ? 'synced' : 'pending',
+    };
+  }
+
+  getOverallSitesRetirementTables(options?: { ownerId?: string }): OverallSitesRetirementTable[] {
+    const raw = this.getItem<OverallSitesRetirementTable[]>(
+      STORAGE_KEYS.OVERALL_SITES_RETIREMENT,
+      []
+    );
+    let list = (Array.isArray(raw) ? raw : []).map((t) =>
+      this.normalizeOverallSitesRetirementTable(t)
+    );
+    if (options?.ownerId) {
+      list = list.filter((t) => t.ownerId === options.ownerId);
+    }
+    return list.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  }
+
+  getOverallSitesRetirementTableById(id: string): OverallSitesRetirementTable | undefined {
+    return this.getOverallSitesRetirementTables().find((t) => t.id === id);
+  }
+
+  saveOverallSitesRetirementTable(
+    table: OverallSitesRetirementTable,
+    skipSync = false
+  ): OverallSitesRetirementTable {
+    const all = this.getOverallSitesRetirementTables();
+    const existingIndex = all.findIndex((t) => t.id === table.id);
+    const now = new Date().toISOString();
+
+    const normalized = this.normalizeOverallSitesRetirementTable({
+      ...table,
+      updatedAt: skipSync ? table.updatedAt || now : now,
+      hasSyncedToCloud: skipSync
+        ? true
+        : existingIndex >= 0
+          ? all[existingIndex].hasSyncedToCloud
+          : table.hasSyncedToCloud ?? false,
+      syncStatus: skipSync ? 'synced' : 'pending',
+    });
+
+    if (existingIndex >= 0) {
+      all[existingIndex] = normalized;
+    } else {
+      all.unshift(normalized);
+    }
+
+    this.setItem(STORAGE_KEYS.OVERALL_SITES_RETIREMENT, all);
+
+    if (!skipSync && !normalized.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('UPSERT_OVERALL_SITES_RETIREMENT', normalized.id, normalized);
+    }
+
+    return normalized;
+  }
+
+  deleteOverallSitesRetirementTable(id: string, skipSync = false): void {
+    const all = this.getOverallSitesRetirementTables();
+    const existing = all.find((t) => t.id === id);
+    if (!existing) return;
+
+    this.setItem(
+      STORAGE_KEYS.OVERALL_SITES_RETIREMENT,
+      all.filter((t) => t.id !== id)
+    );
+
+    if (!skipSync && !existing.isDemo && globalSyncTrigger) {
+      globalSyncTrigger('DELETE_OVERALL_SITES_RETIREMENT', id, {
+        id,
+        ownerId: existing.ownerId,
+        hasSyncedToCloud: Boolean(existing.hasSyncedToCloud || existing.syncStatus === 'synced'),
+      });
+    }
+  }
+
+  /** Reusable total accessor prepared for future Overall Summary linking. */
+  getOverallSitesRetirementSummary(id: string): OverallSitesRetirementSummary | undefined {
+    const table = this.getOverallSitesRetirementTableById(id);
+    if (!table) return undefined;
+    return calculateOverallSitesRetirementSummary(table);
+  }
+
   // --- Activity History ---
   getActivityLogs(retirementId: string): ActivityLog[] {
     const logs = this.getItem<ActivityLog[]>(STORAGE_KEYS.ACTIVITY_LOGS, []);
@@ -2427,6 +2561,15 @@ class StorageService {
     this.setItem(
       STORAGE_KEYS.HARDCORE_TABLES,
       allHardcore.filter((t) => !t.isDemo)
+    );
+
+    const allOverallSites = this.getItem<OverallSitesRetirementTable[]>(
+      STORAGE_KEYS.OVERALL_SITES_RETIREMENT,
+      []
+    );
+    this.setItem(
+      STORAGE_KEYS.OVERALL_SITES_RETIREMENT,
+      allOverallSites.filter((t) => !t.isDemo)
     );
   }
 

@@ -15,6 +15,7 @@ import {
   ArtisanTable,
   CentralExpenditureTable,
   HardcoreTable,
+  OverallSitesRetirementTable,
 } from '../types';
 import { generateUUID } from './codeGenerator';
 import { calculateAmount } from './currency';
@@ -270,6 +271,10 @@ class SyncService {
     } else if (type === 'DELETE_HARDCORE_TABLE') {
       this.queue = this.queue.filter(
         (item) => !(item.type === 'UPSERT_HARDCORE_TABLE' && item.entityId === entityId)
+      );
+    } else if (type === 'DELETE_OVERALL_SITES_RETIREMENT') {
+      this.queue = this.queue.filter(
+        (item) => !(item.type === 'UPSERT_OVERALL_SITES_RETIREMENT' && item.entityId === entityId)
       );
     }
 
@@ -592,6 +597,22 @@ class SyncService {
           item.status = 'pending';
           item.lastError =
             'Stage 4 migration (20261231000400_central_expenditure_and_hardcore.sql) not yet applied in Supabase.';
+          this.saveQueue();
+          continue;
+        }
+
+        // If the optional Stage 5 migration has not yet been applied in Supabase,
+        // keep Overall Sites Retirement items pending locally without blocking sync.
+        const isStage5Op =
+          item.type === 'UPSERT_OVERALL_SITES_RETIREMENT' ||
+          item.type === 'DELETE_OVERALL_SITES_RETIREMENT';
+        if (isStage5Op && isMissingTableErr) {
+          console.info(
+            '[SyncService] Stage 5 Overall Sites Retirement table not yet deployed in Supabase; keeping records cached locally and pending cloud deployment.'
+          );
+          item.status = 'pending';
+          item.lastError =
+            'Stage 5 migration (20261231000600_overall_sites_retirement.sql) not yet applied in Supabase.';
           this.saveQueue();
           continue;
         }
@@ -1433,6 +1454,53 @@ class SyncService {
         break;
       }
 
+      case 'UPSERT_OVERALL_SITES_RETIREMENT': {
+        const table: OverallSitesRetirementTable = item.payload;
+        if (!table || table.isDemo) return;
+        if (table.ownerId && table.ownerId !== currentUserId) {
+          console.warn(
+            '[SyncService] Skip overall sites retirement upload: user is not owner',
+            table.id
+          );
+          return;
+        }
+
+        const { error } = await supabase.from('overall_sites_retirement_tables').upsert({
+          id: table.id,
+          code: table.code,
+          name: table.name,
+          sites: table.sites || [],
+          owner_id: currentUserId,
+          owner_name: table.ownerName,
+          owner_designation: table.ownerDesignation,
+          owner_email: table.ownerEmail,
+          created_at: table.createdAt || new Date().toISOString(),
+          updated_at: table.updatedAt || new Date().toISOString(),
+        });
+        if (error) throw error;
+
+        const local = storage.getOverallSitesRetirementTableById(table.id);
+        if (local && local.updatedAt === table.updatedAt) {
+          storage.saveOverallSitesRetirementTable(
+            { ...local, hasSyncedToCloud: true, syncStatus: 'synced' },
+            true
+          );
+        }
+        break;
+      }
+
+      case 'DELETE_OVERALL_SITES_RETIREMENT': {
+        const { id, hasSyncedToCloud } = item.payload || {};
+        if (!id || hasSyncedToCloud === false) return;
+        const { error } = await supabase
+          .from('overall_sites_retirement_tables')
+          .delete()
+          .eq('id', id)
+          .eq('owner_id', currentUserId);
+        if (error) throw error;
+        break;
+      }
+
       default:
         console.warn('[SyncService] Unknown sync operation:', item.type);
     }
@@ -2139,6 +2207,60 @@ class SyncService {
         }
       } catch {
         // Gracefully ignore if Stage 4 migration has not yet been applied
+      }
+
+      // --- Pull Stage 5 Overall Sites Retirement Tables (Admin-only, isolated) ---
+      try {
+        const { data: cloudOsr, error: osrErr } = await supabase
+          .from('overall_sites_retirement_tables')
+          .select('*')
+          .order('updated_at', { ascending: false });
+
+        if (!osrErr && Array.isArray(cloudOsr)) {
+          const pendingOsrIds = new Set<string>();
+          for (const q of this.queue) {
+            if (
+              q.type === 'UPSERT_OVERALL_SITES_RETIREMENT' ||
+              q.type === 'DELETE_OVERALL_SITES_RETIREMENT'
+            ) {
+              pendingOsrIds.add(q.entityId);
+            }
+          }
+
+          const cloudOsrIds = new Set<string>();
+          for (const row of cloudOsr) {
+            cloudOsrIds.add(row.id);
+            if (pendingOsrIds.has(row.id)) continue;
+
+            storage.saveOverallSitesRetirementTable(
+              {
+                id: row.id,
+                code: row.code,
+                name: row.name || 'Overall Sites Retirement',
+                sites: Array.isArray(row.sites) ? row.sites : [],
+                ownerId: row.owner_id,
+                ownerName: row.owner_name || '',
+                ownerDesignation: row.owner_designation || '',
+                ownerEmail: row.owner_email || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                updatedAt: row.updated_at || new Date().toISOString(),
+                hasSyncedToCloud: true,
+                syncStatus: 'synced',
+              },
+              true
+            );
+          }
+
+          const localOsr = storage.getOverallSitesRetirementTables({ ownerId: currentUserId });
+          for (const losr of localOsr) {
+            if (losr.isDemo || pendingOsrIds.has(losr.id)) continue;
+            if (!cloudOsrIds.has(losr.id) && !losr.hasSyncedToCloud) {
+              this.enqueue('UPSERT_OVERALL_SITES_RETIREMENT', losr.id, losr);
+            }
+          }
+        }
+      } catch {
+        // Gracefully ignore if Stage 5 migration has not yet been applied
       }
 
       if (typeof navigator !== 'undefined' && navigator.onLine) {

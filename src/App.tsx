@@ -36,6 +36,7 @@ import { FundingWorkspaceView } from './components/funding/FundingWorkspaceView'
 import { ArtisansView } from './components/artisan/ArtisansView';
 import { CentralExpenditureView } from './components/centralExpenditure/CentralExpenditureView';
 import { HardcoreView } from './components/hardcore/HardcoreView';
+import { OverallSitesRetirementView } from './components/overallSites/OverallSitesRetirementView';
 import { useSystemTheme } from './hooks/useSystemTheme';
 
 type AppView = 'landing' | 'dashboard' | 'retirement_home' | 'trash' | 'admin_users';
@@ -751,6 +752,15 @@ export default function App() {
           setActiveUtility('hardcore');
           setView('dashboard');
         }}
+        onOpenOverallSitesRetirement={
+          isUserAdmin(currentUser)
+            ? () => {
+                setActiveRetirement(null);
+                setActiveUtility('overall_sites_retirement');
+                setView('dashboard');
+              }
+            : undefined
+        }
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
@@ -804,6 +814,7 @@ export default function App() {
             <UtilitiesNav
               activeUtility={activeUtility}
               onSelectUtility={setActiveUtility}
+              canAccessOverallSites={isUserAdmin(currentUser)}
             />
 
             {activeUtility === 'funds_received' || activeUtility === 'disbursements' ? (
@@ -814,6 +825,8 @@ export default function App() {
               <CentralExpenditureView currentUser={currentUser} />
             ) : activeUtility === 'hardcore' ? (
               <HardcoreView currentUser={currentUser} />
+            ) : activeUtility === 'overall_sites_retirement' && isUserAdmin(currentUser) ? (
+              <OverallSitesRetirementView currentUser={currentUser} />
             ) : (
               <>
             {/* Dashboard Action Header */}

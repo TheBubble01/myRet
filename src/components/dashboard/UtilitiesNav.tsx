@@ -1,17 +1,19 @@
 import React from 'react';
-import { FileSpreadsheet, BarChart3, Wrench, Sparkles, Users, Wallet, Hammer, Landmark, Truck } from 'lucide-react';
+import { FileSpreadsheet, BarChart3, Wrench, Sparkles, Users, Wallet, Hammer, Landmark, Truck, Layers } from 'lucide-react';
 import { ActiveUtility } from '../../types';
 
 interface UtilitiesNavProps {
   activeUtility: ActiveUtility;
   onSelectUtility: (utility: ActiveUtility) => void;
   isAdmin?: boolean;
+  canAccessOverallSites?: boolean;
 }
 
 export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
   activeUtility,
   onSelectUtility,
   isAdmin = false,
+  canAccessOverallSites = false,
 }) => {
   return (
     <div className="bg-slate-900/60 border border-slate-800/80 rounded-2xl p-2.5 sm:p-3 mb-6">
@@ -168,7 +170,38 @@ export const UtilitiesNav: React.FC<UtilitiesNavProps> = ({
           </div>
         </button>
 
-        {/* 6. User Management - Admin Only */}
+        {/* 6. Overall Sites Retirement - Admin Only (Stage 5) */}
+        {canAccessOverallSites && (
+          <button
+            onClick={() => onSelectUtility('overall_sites_retirement')}
+            className={`flex items-center gap-3 p-3 rounded-xl border text-left transition ${
+              activeUtility === 'overall_sites_retirement'
+                ? 'bg-sky-500/15 border-sky-500/80 text-white shadow-sm'
+                : 'bg-slate-950/60 border-slate-800/80 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+            }`}
+          >
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center font-bold text-sm flex-shrink-0 ${
+                activeUtility === 'overall_sites_retirement'
+                  ? 'bg-sky-500 text-white'
+                  : 'bg-slate-800 text-slate-400'
+              }`}
+            >
+              <Layers className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-white truncate">Overall Sites Retirement</span>
+                <span className="w-2 h-2 rounded-full bg-sky-400 animate-pulse flex-shrink-0" />
+              </div>
+              <p className="text-[11px] text-sky-400 font-medium truncate">
+                Admin &bull; Grouped Sites
+              </p>
+            </div>
+          </button>
+        )}
+
+        {/* 7. User Management - Admin Only */}
         {isAdmin && (
           <button
             onClick={() => onSelectUtility('user_management')}

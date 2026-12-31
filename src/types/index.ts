@@ -103,6 +103,7 @@ export type ActiveUtility =
   | 'artisans'
   | 'central_expenditure'
   | 'hardcore'
+  | 'overall_sites_retirement'
   | 'project_report'
   | 'other_utilities'
   | 'user_management';
@@ -131,7 +132,9 @@ export type SyncOperationType =
   | 'UPSERT_CENTRAL_EXPENDITURE'
   | 'DELETE_CENTRAL_EXPENDITURE'
   | 'UPSERT_HARDCORE_TABLE'
-  | 'DELETE_HARDCORE_TABLE';
+  | 'DELETE_HARDCORE_TABLE'
+  | 'UPSERT_OVERALL_SITES_RETIREMENT'
+  | 'DELETE_OVERALL_SITES_RETIREMENT';
 
 export interface CompanyHeaderConfig {
   companyName: string;
@@ -459,5 +462,72 @@ export interface HardcoreSummary {
   customAmountTotals?: HardcoreAmountColumnTotal[];
   amountColumnCount?: number;
   total: number;
+}
+
+// --- Stage 5: Overall Sites Retirement (Admin-only, independent manual consolidation) ---
+
+export interface OverallSitesCategory {
+  id: string; // Stable category identifier
+  name: string; // Category of Works label (e.g. Excavation, Blockwork)
+  subtotal: number; // Manually entered non-negative amount in Naira
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OverallSitesSiteEntry {
+  id: string; // Stable site identifier within the table
+  siteName: string; // e.g. Maraku, Darmawa
+  categories: OverallSitesCategory[]; // Ordered categories belonging to this site
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OverallSitesRetirementTable {
+  id: string; // Stable table identifier
+  code: string; // Human-friendly identifier: e.g. OSR-7K4M2P
+  name: string; // Default 'Overall Sites Retirement'
+  sites: OverallSitesSiteEntry[]; // Ordered site groups
+  ownerId: string; // Admin user ID
+  ownerName: string;
+  ownerDesignation: string;
+  ownerEmail: string;
+  createdAt: string;
+  updatedAt: string;
+  isDemo?: boolean;
+  hasSyncedToCloud?: boolean;
+  syncStatus: 'synced' | 'pending';
+}
+
+export interface OverallSitesSiteTotal {
+  siteId: string;
+  serialNumber: number;
+  siteName: string;
+  categoryCount: number;
+  siteTotal: number;
+}
+
+export interface OverallSitesRetirementSummary {
+  tableId: string;
+  tableCode: string;
+  tableName: string;
+  siteCount: number;
+  categoryCount: number;
+  siteTotals: OverallSitesSiteTotal[];
+  overallTotal: number;
+}
+
+export interface OverallSitesFlatRow {
+  siteId: string;
+  siteIndex: number; // 0-based group index for alternating #FDEADA / #DBEEF3 shading
+  serialNumber: number; // 1-based serial number
+  siteName: string;
+  categoryId: string | null; // null only when a site has 0 categories yet
+  categoryName: string;
+  categorySubtotal: number;
+  siteTotal: number;
+  isFirstInSite: boolean;
+  isLastInSite: boolean;
+  siteRowSpan: number; // Number of rows belonging to this site group
+  shadeHex: string; // 'FDEADA' (even siteIndex) or 'DBEEF3' (odd siteIndex)
 }
 
